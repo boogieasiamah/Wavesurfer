@@ -204,7 +204,26 @@ inline double kWeightPower(double f) noexcept {
 // ==============================================================================
 // PARAMETERS
 // ==============================================================================
-enum class Reference { Ear = 0, Pink = 1, Track = 2 };   // Track: match a loaded reference song
+enum class Reference { Ear = 0, Pink = 1, Track = 2 };
+
+// Character constants of the Recover/Tame laws. Defaults are the shipped values; the fitting tool
+// (Tools/fit) trains them against Gullfoss renders. Set before prepare(); never from the audio thread.
+struct Tuning {
+    float  recoverSlope  = 1.0f;    // dB of lift per dB masked
+    float  tameSlope     = 1.2f;    // dB of cut per dB of prominence
+    float  tameDeadzone  = 1.0f;    // dB of prominence ignored
+    float  maxGainDb     = 12.0f;   // adaptive limit per band (adaptive + Boost: +3 dB)
+    double spreadUpDb    = 12.0;    // masker spreading toward higher f, dB/Bark
+    double spreadDownDb  = 25.0;    // masker spreading toward lower f, dB/Bark
+    double envCycles     = 4.0;     // band envelope time constant, cycles of the band
+    double envMaxS       = 0.25;    // ... capped at this many seconds
+    double gainSmoothS   = 0.04;    // curve smoothing
+    double lowGainCycles = 60.0;    // adaptive gains below 400 Hz move no faster than this many cycles
+    float  splRefDb      = 93.0f;   // assumed SPL of a 0 dBFS sine (monitoring level)
+    float  bandSide      = 0.2f;    // curve smoothing across bands: side weight (centre = 1 - 2*side)
+    float  promOuterW    = 2.0f;    // prominence: weight of the +-2,3 neighbours vs +-1
+    double earPhon       = 70.0;    // equal-loudness contour used for the Ear weighting
+};   // Track: match a loaded reference song
 
 struct Params {
     float recover  = 0.0f;   // 0..2 (200%)  lift masked / below-target bands
@@ -232,8 +251,7 @@ public:
     static constexpr int   NUM_BANDS    = 32;
     static constexpr int   NUM_BELLS    = 16;
     static constexpr int   MAX_CTRL     = 256;     // max control block (= scratch size)
-    static constexpr float MAX_GAIN_DB  = 12.0f;   // adaptive (Recover/Tame) per band
-    static constexpr float MAX_TOTAL_DB = 15.0f;   // adaptive + Boost per band
+    static constexpr float GM_LIMIT_DB  = 12.0f;   // loudness match range
     static constexpr int   BOOST_ROWS   = 101;     // -50..+50 dB in 1 dB rows
     static constexpr double LOOKAHEAD_S = 0.020;
 
@@ -274,13 +292,13 @@ public:
             bandNorm[b] = static_cast<float>(k * k);   // v1*k = unity-peak band-pass, squared
 
             // Kalman: slower for low bands so the envelope never follows the waveform
-            kalman[b].prepare(ctrlRate, std::clamp(4.0 / fc, 0.015, 0.25));
+            kalman[b].prepare(ctrlRate, std::clamp(tune.envCycles / fc, 0.015, std::max(0.015, tune.envMaxS)));
             // average in POWER before going to dB: dB-averaging noisy low bands biases them low
             powCoeff[b]  = static_cast<float>(1.0 - std::exp(-1.0 / (std::clamp(1.5 / fc, 0.002, 0.06) * ctrlRate)));
             slowCoeffB[b] = static_cast<float>(1.0 - std::exp(-1.0 / (std::max(1.5, 40.0 / fc) * ctrlRate)));
 
             // perceptual tables
-            weightDb[b]    = static_cast<float>(w1k - iso226SplDb(fc, 70.0));
+            weightDb[b]    = static_cast<float>(iso226SplDb(1000.0, tune.earPhon) - iso226SplDb(fc, tune.earPhon));
             weightLin[b]   = static_cast<float>(std::pow(10.0, weightDb[b] / 10.0));
             thresholdDb[b] = static_cast<float>(thresholdInQuietDb(fc));
             tiltShape[b]   = static_cast<float>(std::clamp(std::log2(fc / 1000.0) / 4.0, -1.0, 1.0));
@@ -302,9 +320,9 @@ public:
         // spreading coefficients (per neighbour step, in linear power)
         for (int b = 0; b < NUM_BANDS; ++b) {
             const double dzUp = b > 0 ? barkOf(bandFreq[b]) - barkOf(bandFreq[b - 1]) : 0.0;
-            aUp[b] = static_cast<float>(std::pow(10.0, -SLOPE_UP_DB_PER_BARK * dzUp / 10.0));
+            aUp[b] = static_cast<float>(std::pow(10.0, -tune.spreadUpDb * dzUp / 10.0));
             const double dzDn = b < NUM_BANDS - 1 ? barkOf(bandFreq[b + 1]) - barkOf(bandFreq[b]) : 0.0;
-            aDn[b] = static_cast<float>(std::pow(10.0, -SLOPE_DOWN_DB_PER_BARK * dzDn / 10.0));
+            aDn[b] = static_cast<float>(std::pow(10.0, -tune.spreadDownDb * dzDn / 10.0));
         }
         {   // pink calibration: what each analysis band reads for ideal pink noise (incl. DC blocker)
             const double ny = 0.4999 * fs, dcRr = std::exp(-2.0 * 3.14159265358979 * 5.0 / fs);
@@ -391,10 +409,10 @@ public:
         sDelta.prepare(fs, 0.02);
         sLook.prepare(fs, 0.02);
         auto coeff = [this](double tau) { return static_cast<float>(1.0 - std::exp(-1.0 / (tau * ctrlRate))); };
-        gainSmoothCoeff = coeff(0.04);
+        gainSmoothCoeff = coeff(std::max(0.001, tune.gainSmoothS));
         for (int b = 0; b < NUM_BANDS; ++b) {    // adaptive part in the bass: >= LOW_GAIN_CYCLES cycles; fades out 200-400 Hz
             const double f = bandFreq[b], fade = std::clamp((400.0 - f) / 200.0, 0.0, 1.0);
-            rawSlowCoeff[b] = coeff(std::max(0.001, fade * LOW_GAIN_CYCLES / f));
+            rawSlowCoeff[b] = coeff(std::max(0.001, fade * tune.lowGainCycles / f));
         }
         gmGainCoeff     = coeff(0.3);
         meterCoeff      = coeff(0.25);
@@ -499,6 +517,10 @@ public:
 
     const Snapshot& getSnapshot() const noexcept { return snap; }
 
+    // Character constants (fitting tool). Takes effect at the next prepare().
+    void setTuning(const Tuning& t) noexcept { tune = t; }
+    const Tuning& getTuning() const noexcept { return tune; }
+
     // ---- Reference track (Track mode) ------------------------------------------
     // The target is a long-term band balance, pink-calibrated (pink noise = flat), given as
     // (frequency, dB) points from analyseReference(). Call after prepare(), from any non-audio
@@ -572,23 +594,17 @@ private:
     static constexpr float  OUTPUT_CEILING = 15.8f;         // +23.97 dBFS: above anything a mix should reach
     // Ear mode gain law
     static constexpr double LOUDNESS_PHON = 80.0;           // [estimate] typical mixing level for the loudness match
-    static constexpr float  RECOVER_SLOPE = 1.0f;           // dB of lift per dB masked
-    static constexpr float  TAME_SLOPE    = 1.2f;           // dB of cut per dB of prominence
-    static constexpr float  TAME_DEADZONE = 1.0f;           // dB of prominence ignored
     static constexpr float  BIAS_RECOVER_DB = 4.0f;         // Bias moves the Recover threshold by this much
     static constexpr float  BIAS_TAME_DB    = 3.0f;         // ... and the Tame threshold by this much
     // Pink mode gain law
     static constexpr float  PINK_SLOPE    = 0.7f;           // fraction of the deviation corrected
     static constexpr float  PINK_DEADZONE = 1.0f;           // dB around the pink line left alone
     static constexpr float  PINK_EMPTY_DB = 18.0f;          // deeper than this below target = intentionally empty
-    static constexpr double LOW_GAIN_CYCLES = 60.0;         // [estimate] adaptive gains move no faster than ~60 cycles of the band
     static constexpr double FIT_REGULARISE = 0.01;          // bell fit: keeps gains tame where the curve is ill-posed
     static constexpr float  TRACK_SLOPE    = 1.0f;          // Ref Track: fraction of the deviation corrected at 100%
     static constexpr float  TRACK_DEADZONE = 0.5f;          // Ref Track: dB around the target left alone
     static constexpr float  BRIGHTEN_DB   = 6.0f;           // Brighten preference tilt at +-4 octaves from 1 kHz
     static constexpr float  BRIGHTEN_SPLIT_DB = 4.0f;       // Brighten also tilts the Recover/Tame split
-    static constexpr double SLOPE_UP_DB_PER_BARK   = 12.0;  // masker spreading toward higher f
-    static constexpr double SLOPE_DOWN_DB_PER_BARK = 25.0;  // masker spreading toward lower f
 
     // ---------------------------------------------------------------------------
     void processChunk(float* L, float* R, int n) noexcept {
@@ -732,7 +748,7 @@ private:
         float Lp[NUM_BANDS], E[NUM_BANDS], Mo[NUM_BANDS], dev[NUM_BANDS], prom[NUM_BANDS];
         // 0 dBFS full-scale sine ~ 93 dB SPL (assumed monitoring reference)
         for (int b = 0; b < NUM_BANDS; ++b)
-            Lp[b] = levelDb[b] + 93.0f + weightDb[b] - brighten * BRIGHTEN_DB * tiltShape[b];
+            Lp[b] = levelDb[b] + tune.splRefDb + weightDb[b] - brighten * BRIGHTEN_DB * tiltShape[b];
         for (int b = 0; b < NUM_BANDS; ++b) E[b] = std::pow(10.0f, (Lp[b] - 100.0f) * 0.1f);
         othersMasking(E, Mo);
         for (int b = 0; b < NUM_BANDS; ++b)
@@ -742,7 +758,7 @@ private:
             for (int j = -3; j <= 3; ++j) {
                 const int i = b + j;
                 if (i < 0 || i >= NUM_BANDS || j == 0) continue;
-                const float wt = std::abs(j) == 1 ? 1.0f : 2.0f;
+                const float wt = std::abs(j) == 1 ? 1.0f : tune.promOuterW;
                 s += wt * Lp[i]; w += wt;
             }
             prom[b] = Lp[b] - s / w;
@@ -752,10 +768,10 @@ private:
             // Bias moves the split: + lets more bands count as masked, fewer as dominant
             // Brighten tilts that split by frequency: + favours Recover up high and Tame down low
             const float tilt   = brighten * BRIGHTEN_SPLIT_DB * tiltShape[b];
-            const float masked = std::max(0.0f, -dev[b] + bias * BIAS_RECOVER_DB + tilt) * RECOVER_SLOPE;
-            const float hot    = std::max(0.0f, prom[b] - TAME_DEADZONE - bias * BIAS_TAME_DB - tilt) * TAME_SLOPE;
-            const float gRec = recover * softLimit(masked, MAX_GAIN_DB);
-            const float gTam = -tame * softLimit(hot, MAX_GAIN_DB);
+            const float masked = std::max(0.0f, -dev[b] + bias * BIAS_RECOVER_DB + tilt) * tune.recoverSlope;
+            const float hot    = std::max(0.0f, prom[b] - tune.tameDeadzone - bias * BIAS_TAME_DB - tilt) * tune.tameSlope;
+            const float gRec = recover * softLimit(masked, tune.maxGainDb);
+            const float gTam = -tame * softLimit(hot, tune.maxGainDb);
             raw[b] = gRec * aud[b] + (gate ? gTam : 0.0f);
         }
     }
@@ -782,8 +798,8 @@ private:
             const float under = std::max(0.0f, -d - dz + bias * BIAS_TAME_DB);
             const float over  = std::max(0.0f,  d - dz - bias * BIAS_TAME_DB);
             const float empty = std::clamp((d + PINK_EMPTY_DB + 12.0f) / 12.0f, 0.0f, 1.0f);   // don't fill holes
-            const float gRec = recover * softLimit(sl * under, MAX_GAIN_DB) * empty;
-            const float gTam = -tame * softLimit(sl * over, MAX_GAIN_DB);
+            const float gRec = recover * softLimit(sl * under, tune.maxGainDb) * empty;
+            const float gTam = -tame * softLimit(sl * over, tune.maxGainDb);
             raw[b] = gRec * aud[b] + gTam;
         }
     }
@@ -846,7 +862,7 @@ private:
         // --- 2) audibility + limit taper ----------------------------------------
         float aud[NUM_BANDS], taper[NUM_BANDS];
         for (int b = 0; b < NUM_BANDS; ++b) {
-            aud[b] = gate ? std::clamp((levelDb[b] + 93.0f - thresholdDb[b]) / 15.0f, 0.0f, 1.0f) : 0.0f;
+            aud[b] = gate ? std::clamp((levelDb[b] + tune.splRefDb - thresholdDb[b]) / 15.0f, 0.0f, 1.0f) : 0.0f;
             const float tl = smoothstep((log2Freq[b] - l2lo) * 3.0f + 0.5f);
             const float th = smoothstep((l2hi - log2Freq[b]) * 3.0f + 0.5f);
             taper[b] = tl * th;
@@ -879,9 +895,9 @@ private:
         // --- 4) curve: smooth across bands, limits, Boost, Amount ------------------
         for (int b = 0; b < NUM_BANDS; ++b) {
             const float lo = raw[std::max(0, b - 1)], hi = raw[std::min(NUM_BANDS - 1, b + 1)];
-            float g = std::clamp(0.2f * lo + 0.6f * raw[b] + 0.2f * hi, -MAX_GAIN_DB, MAX_GAIN_DB) * taper[b];
+            float g = std::clamp(tune.bandSide * lo + (1.0f - 2.0f * tune.bandSide) * raw[b] + tune.bandSide * hi, -tune.maxGainDb, tune.maxGainDb) * taper[b];
             g += boostCurve(b, boost);                                   // Boost is global (ignores limits)
-            g = std::clamp(g, -MAX_TOTAL_DB, MAX_TOTAL_DB) * amount;
+            g = std::clamp(g, -(tune.maxGainDb + 3.0f), tune.maxGainDb + 3.0f) * amount;
             if (! std::isfinite(g)) g = 0.0f;
             gainTarget[b] = g;
             float gs = gainSmoothed[b] + gainSmoothCoeff * (g - gainSmoothed[b]);
@@ -940,7 +956,7 @@ private:
         float gmTarget = 0.0f;
         if (gainMatchOn && anyGain) {
             if (gate && sIn > 1.0e-7f && sOutK > 1.0e-12f)
-                gmTarget = std::clamp(10.0f * std::log10(sIn / sOutK), -MAX_GAIN_DB, MAX_GAIN_DB);
+                gmTarget = std::clamp(10.0f * std::log10(sIn / sOutK), -GM_LIMIT_DB, GM_LIMIT_DB);
             else
                 gmTarget = gmDb;                                         // hold in silence
         }
@@ -1001,6 +1017,7 @@ private:
     float ea1[NUM_BELLS] {}, ea2[NUM_BELLS] {}, ea3[NUM_BELLS] {}, em1[NUM_BELLS] {};
     float eic1[2][NUM_BELLS] {}, eic2[2][NUM_BELLS] {};
     float fitG[NUM_BELLS][NUM_BANDS] {};
+    Tuning tune;
     bool  bellActive[NUM_BELLS] {};
 
     std::vector<float> ring[2];
