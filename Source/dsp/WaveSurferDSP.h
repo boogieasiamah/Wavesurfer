@@ -233,6 +233,16 @@ struct Tuning {
     float  balanceAudRefDb = 100.0f;// [fitted] audibility gate for the pull's boosts (SPL of a 0 dBFS sine)
     float  earMaxGainDb  = 15.0f;   // [fitted] Ear-mode limit per band (Gullfoss 200 % reaches ~+15 dB up top)
     float  earMix        = 0.0f;    // [fitted] weight of the band-local masking law: any weight made the match worse
+    // Bias, Pink mode and empty-region protection (Ear + Pink; Ref Track keeps its own fixed values)
+    float  biasDb        = 0.0f;    // Bias threshold shift, dB (v1.3: 3; mostly cancelled by the loudness match)
+    float  biasSplit     = 0.75f;   // [design] Bias +-100 % scales Recover by (1 +- this), Tame by (1 -+ this): Ear/Pink
+    float  pinkSlope     = 1.3f;    // [fitted, 12 dry files] Pink: delivers ~70 % of the deviation at 100 % (0.7 gave ~40 %)
+    float  pinkDeadzone  = 1.0f;    // Pink: dB around the line left alone
+    double pinkTauS      = 3.0;     // [fitted] Pink: balance time constant (less wobble, same delivery) ...
+    double pinkTauCycles = 40.0;    // ... but at least this many cycles of the band
+    float  emptyDb       = 18.0f;   // deeper than this below the line = intentionally empty: no boost ...
+    float  emptyFadeDb   = 6.0f;    // [fitted] ... fading to none over this many dB further down (12 lifted a bass stem's top)
+    double loudPowS      = 0.4;     // [fitted] loudness match: power-averaged levels (0 = Kalman dB levels, as v1.3.0)
 };   // Track: match a loaded reference song
 
 struct Params {
@@ -305,7 +315,8 @@ public:
             kalman[b].prepare(ctrlRate, std::clamp(tune.envCycles / fc, 0.015, std::max(0.015, tune.envMaxS)));
             // average in POWER before going to dB: dB-averaging noisy low bands biases them low
             powCoeff[b]  = static_cast<float>(1.0 - std::exp(-1.0 / (std::clamp(1.5 / fc, 0.002, 0.06) * ctrlRate)));
-            slowCoeffB[b] = static_cast<float>(1.0 - std::exp(-1.0 / (std::max(1.5, 40.0 / fc) * ctrlRate)));
+            slowCoeffB[b] = static_cast<float>(1.0 - std::exp(-1.0 / (std::max(std::max(0.05, tune.pinkTauS), tune.pinkTauCycles / fc) * ctrlRate)));
+            lmCoeff = static_cast<float>(1.0 - std::exp(-1.0 / (std::max(0.01, tune.loudPowS) * ctrlRate)));
             balCoeff[b]   = static_cast<float>(1.0 - std::exp(-1.0 / (std::max(std::max(0.05, tune.balanceTauS), 20.0 / fc) * ctrlRate)));
 
             // perceptual tables
@@ -457,6 +468,7 @@ public:
         std::fill(std::begin(powS), std::end(powS), 0.0f);
         std::fill(std::begin(slowPow), std::end(slowPow), 0.0f);
         std::fill(std::begin(balPow), std::end(balPow), 0.0f); balSeeded = false;
+        std::fill(std::begin(lmPow), std::end(lmPow), 0.0f);
         std::fill(std::begin(respPow), std::end(respPow), 1.0f);
         for (auto& rbuf : ring) std::fill(rbuf.begin(), rbuf.end(), 0.0f);
         ringPos = 0;
@@ -609,9 +621,7 @@ private:
     static constexpr float  BIAS_RECOVER_DB = 4.0f;         // Bias moves the Recover threshold by this much
     static constexpr float  BIAS_TAME_DB    = 3.0f;         // ... and the Tame threshold by this much
     // Pink mode gain law
-    static constexpr float  PINK_SLOPE    = 0.7f;           // fraction of the deviation corrected
-    static constexpr float  PINK_DEADZONE = 1.0f;           // dB around the pink line left alone
-    static constexpr float  PINK_EMPTY_DB = 18.0f;          // deeper than this below target = intentionally empty
+    static constexpr float  PINK_EMPTY_DB = 18.0f;          // robust line: bands further than this are left out (Ref Track: no boost)
     static constexpr double FIT_REGULARISE = 0.01;          // bell fit: keeps gains tame where the curve is ill-posed
     static constexpr float  TRACK_SLOPE    = 1.0f;          // Ref Track: fraction of the deviation corrected at 100%
     static constexpr float  TRACK_DEADZONE = 0.5f;          // Ref Track: dB around the target left alone
@@ -808,13 +818,14 @@ private:
         for (int b = 0; b < NUM_BANDS; ++b)
             if (std::abs(v[b] - mean) < PINK_EMPTY_DB) { const float w = aud[b] * taper[b]; m2 += w * v[b]; w2 += w; }
         if (w2 > 1.0e-3f) mean = m2 / w2;
-        const float kR = tune.balanceSlope * recover / (1.0f + std::max(0.0f, tune.balanceSat) * recover);
-        const float kT = tune.balanceSlope * tame / (1.0f + std::max(0.0f, tune.balanceSat) * tame);
+        const float sR = std::clamp(1.0f + bias * tune.biasSplit, 0.0f, 2.0f), sT = std::clamp(1.0f - bias * tune.biasSplit, 0.0f, 2.0f);
+        const float kR = sR * tune.balanceSlope * recover / (1.0f + std::max(0.0f, tune.balanceSat) * recover);
+        const float kT = sT * tune.balanceSlope * tame / (1.0f + std::max(0.0f, tune.balanceSat) * tame);
         for (int b = 0; b < NUM_BANDS; ++b) {
             const float d = v[b] - mean;
-            const float under = std::max(0.0f, -d - tune.balanceDeadzone + bias * BIAS_TAME_DB);
-            const float over  = std::max(0.0f,  d - tune.balanceDeadzone - bias * BIAS_TAME_DB);
-            const float empty = std::clamp((d + PINK_EMPTY_DB + 12.0f) / 12.0f, 0.0f, 1.0f);   // don't fill holes
+            const float under = std::max(0.0f, -d - tune.balanceDeadzone + bias * tune.biasDb);
+            const float over  = std::max(0.0f,  d - tune.balanceDeadzone - bias * tune.biasDb);
+            const float empty = std::clamp((d + tune.emptyDb + tune.emptyFadeDb) / std::max(0.5f, tune.emptyFadeDb), 0.0f, 1.0f);
             raw[b] += softLimit(kR * under, tune.earMaxGainDb) * empty * aud[b] - softLimit(kT * over, tune.earMaxGainDb);
         }
     }
@@ -837,12 +848,16 @@ private:
 
         for (int b = 0; b < NUM_BANDS; ++b) {
             const float d = v[b] - mean;                                         // + above pink, - below
-            const float dz = target ? TRACK_DEADZONE : PINK_DEADZONE, sl = target ? TRACK_SLOPE : PINK_SLOPE;
-            const float under = std::max(0.0f, -d - dz + bias * BIAS_TAME_DB);
-            const float over  = std::max(0.0f,  d - dz - bias * BIAS_TAME_DB);
-            const float empty = std::clamp((d + PINK_EMPTY_DB + 12.0f) / 12.0f, 0.0f, 1.0f);   // don't fill holes
-            const float gRec = recover * softLimit(sl * under, tune.maxGainDb) * empty;
-            const float gTam = -tame * softLimit(sl * over, tune.maxGainDb);
+            const float dz = target ? TRACK_DEADZONE : tune.pinkDeadzone, sl = target ? TRACK_SLOPE : tune.pinkSlope;
+            const float bDb = target ? BIAS_TAME_DB : tune.biasDb;
+            const float eDb = target ? PINK_EMPTY_DB : tune.emptyDb, eFade = target ? 12.0f : std::max(0.5f, tune.emptyFadeDb);
+            const float under = std::max(0.0f, -d - dz + bias * bDb);
+            const float over  = std::max(0.0f,  d - dz - bias * bDb);
+            const float empty = std::clamp((d + eDb + eFade) / eFade, 0.0f, 1.0f);   // don't fill holes
+            const float sR = target ? 1.0f : std::clamp(1.0f + bias * tune.biasSplit, 0.0f, 2.0f);
+            const float sT = target ? 1.0f : std::clamp(1.0f - bias * tune.biasSplit, 0.0f, 2.0f);
+            const float gRec = sR * recover * softLimit(sl * under, tune.maxGainDb) * empty;
+            const float gTam = -sT * tame * softLimit(sl * over, tune.maxGainDb);
             raw[b] = gRec * aud[b] + gTam;
         }
     }
@@ -894,7 +909,9 @@ private:
             const float db = std::clamp(10.0f * std::log10(powS[b] + 1.0e-20f) + 3.0103f, -150.0f, 60.0f); // full-scale sine = 0 dBFS
             levelDb[b] = kalman[b].process(db);
             slowDb[b] = 10.0f * std::log10(slowPow[b] + 1.0e-20f) + 3.0103f - pinkRefDb[b];   // pink reads flat
-            P[b] = std::pow(10.0f, levelDb[b] * 0.1f);
+            // loudness match: power-averaged (dB-domain averaging under-reads spiky hats/kicks, lesson 18)
+            lmPow[b] += lmCoeff * (ms - lmPow[b]);
+            P[b] = tune.loudPowS > 0.0 ? lmPow[b] : std::pow(10.0f, levelDb[b] * 0.1f);
         }
         const bool gate = totalPow > 1.0e-9f;   // ~ -90 dBFS total
         if (tune.balanceSlope > 0.0f && gate) {   // Ear tonal pull: seeded on the first sound, so it doesn't sweep in
@@ -1080,6 +1097,7 @@ private:
     float dcR = 0.999f, dcX1 = 0.0f, dcY1 = 0.0f;
     float rawSlow[NUM_BANDS] {}, rawSlowCoeff[NUM_BANDS] {};
     float balPow[NUM_BANDS] {}, balDb[NUM_BANDS] {}, balCoeff[NUM_BANDS] {}; bool balSeeded = false;
+    float lmPow[NUM_BANDS] {}, lmCoeff = 0.01f;
     static constexpr float L2_1K = 9.965784f;                    // log2(1000)
     float gainSmoothCoeff = 0.02f, gmGainCoeff = 0.002f, meterCoeff = 0.003f;
     float gmDb = 0.0f, gmGainCur = 1.0f, gmGainNext = 1.0f, gmStep = 0.0f;

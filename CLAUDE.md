@@ -20,7 +20,7 @@ Brand: Quantum Research Audio. Free/research release.
 - Bells are fitted to the 32-band curve by least squares (matrix precomputed in prepare), not by pairing.
 
 ## Quality protocol (run before every release)
-1. `WaveSurferStressTest` (87 checks): all 256 parameter corners x 6 signals x modes, NaN/inf/1e30 injection,
+1. `WaveSurferStressTest` (93 checks): all 256 parameter corners x 6 signals x modes, NaN/inf/1e30 injection,
    22.05k–384k x block sizes 1–8192, automation torture, nulls, denormals, 60 s long run, CPU.
 2. `WaveSurferHostTest` on the built VST3: random extreme automation, state round trip, mono, editor lifecycle,
    lookahead latency reported to the host.
@@ -31,6 +31,8 @@ Brand: Quantum Research Audio. Free/research release.
 8. `WaveSurferPluginStress`: the QRA generic extreme-parameter test from Flux 512 (548 cases), on macOS and Windows.
 7. GitHub has no macOS 10.13 runner: check imports against the 10.13 SDK exports, and test on the real High Sierra Mac.
 
+10. Robustness on dry material: `Tools/fit/robustness.py report` (dry files in $DRY_DIR): delivery, empty lift,
+    wobble, loudness. Keep the scoring rules fixed (CONTENT_DB, EMPTY_DB, spec) so a fit can't move them.
 9. Character changes: re-run `Tools/fit/gullfoss_fit.py report` (needs the Gullfoss renders in $GF_DIR, not in the repo)
    and don't ship a tuning that is worse on the held-out pairs or that pins constants at their bounds.
 
@@ -97,3 +99,10 @@ Brand: Quantum Research Audio. Free/research release.
     audibility gate on, 15 dB limit) - the fitted extremes were not needed.
 37. Lossy references inflate measured movement: an MP3 dry against a WAV render adds codec noise to the curve.
     Don't chase the residual movement it creates.
+38. Score against fixed definitions. A fit that may change the thing it's scored by cheats: Pink "improved" by lowering
+    its own strength (delivery was relative to it) and by redefining which bands count as empty.
+39. A bad metric can look like a dead control. "Boost share" was exactly 0.50 because boosts and cuts always balance
+    after removing the mean; measure what moves relative to the music instead.
+40. Under a loudness match, a uniform threshold shift is mostly cancelled. Bias did almost nothing for that reason;
+    scaling the Recover and Tame sides changes the curve's shape, which survives the match.
+41. Measure stems, not only mixes. Only the bass stem showed the empty-region lift and the loudness-match error.

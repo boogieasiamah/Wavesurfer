@@ -468,6 +468,44 @@ static void testEarTrained() {
     }
 }
 
+// mean applied curve over the last half of a run (exact bell response at 32 log-spaced points)
+static std::vector<float> meanCurve(Reference ref, float amt, float bias, const std::vector<float>& L, const std::vector<float>& R) {
+    WaveSurferEngine e; e.prepare(48000); Params p = P(amt, amt, bias, 0, 0, 1); p.reference = ref; p.gainMatch = true; e.setParameters(p);
+    std::vector<float> c(32, 0.0f); int n = 0; auto l = L, r = R;
+    for (size_t i = 0; i < l.size(); i += 512) {
+        float* ch[2] = { l.data() + i, r.data() + i }; e.process(ch, 2, (int) std::min<size_t>(512, l.size() - i));
+        if (i > l.size() / 2 && (i / 512) % 8 == 0) { for (int k = 0; k < 32; ++k) c[(size_t) k] += e.responseDb(40.0 * std::pow(400.0, k / 31.0)); ++n; }
+    }
+    for (auto& v : c) v /= (float) std::max(1, n);
+    return c;
+}
+
+static void testBiasAndEmpty() {
+    std::puts("[T21] Bias leans Recover vs Tame (audible), empty regions of a stem stay empty");
+    std::vector<float> L, R; gen(Sig::Pink, 48000, 48000 * 16, L, R, 33);                 // uneven mix: warm, dark top
+    { Shelf a(1, 48000, 150, 7), b(2, 48000, 5000, -8), c(1, 48000, 150, 7), d(2, 48000, 5000, -8);
+      for (size_t k = 0; k < L.size(); ++k) { L[k] = 0.3f * b.run(a.run(L[k])); R[k] = 0.3f * d.run(c.run(R[k])); } }
+    for (Reference ref : { Reference::Ear, Reference::Pink }) {
+        auto m = meanCurve(ref, 0.5f, -1.0f, L, R), p = meanCurve(ref, 0.5f, 1.0f, L, R);
+        double mm = 0, pm = 0; for (int k = 0; k < 32; ++k) { mm += m[(size_t) k]; pm += p[(size_t) k]; } mm /= 32; pm /= 32;
+        double d2 = 0; for (int k = 0; k < 32; ++k) { const double x = (p[(size_t) k] - pm) - (m[(size_t) k] - mm); d2 += x * x; }
+        const double top = (p[28] - pm) - (m[28] - mm);                                  // ~9 kHz: the buried region here
+        std::printf("    %s 50%%: curve change Bias -100 -> +100 %.2f dB rms, buried top %+.1f dB\n", ref == Reference::Ear ? "Ear " : "Pink", std::sqrt(d2 / 32), top);
+        CHECK(std::sqrt(d2 / 32) > 0.3, "Bias barely changes the curve (%s)", ref == Reference::Ear ? "Ear" : "Pink");
+        CHECK(top > 0.0, "Bias +100 doesn't lift the buried region more than -100 (%s)", ref == Reference::Ear ? "Ear" : "Pink");
+    }
+    // bass stem: pink low-passed (4 x 250 Hz) so the top is 40+ dB down
+    std::vector<float> BL, BR; gen(Sig::Pink, 48000, 48000 * 16, BL, BR, 34);
+    { Shelf l1(2, 48000, 250, -24), l2(2, 48000, 500, -24), r1(2, 48000, 250, -24), r2(2, 48000, 500, -24);
+      for (size_t k = 0; k < BL.size(); ++k) { BL[k] = 0.5f * l2.run(l1.run(BL[k])); BR[k] = 0.5f * r2.run(r1.run(BR[k])); } }
+    for (Reference ref : { Reference::Ear, Reference::Pink }) {
+        auto c = meanCurve(ref, 1.0f, 0.0f, BL, BR);   // EQ (bells) only: the loudness make-up is separate and broadband
+        float worst = -99; for (int k = 28; k < 32; ++k) worst = std::max(worst, c[(size_t) k]);         // ~8-16 kHz: 40+ dB down
+        std::printf("    %s 100%% on a bass stem: EQ on the empty top (8-16 kHz) %+.1f dB\n", ref == Reference::Ear ? "Ear " : "Pink", worst);
+        CHECK(worst < 3.0f, "%s boosts a bass stem's empty top by %.1f dB", ref == Reference::Ear ? "Ear" : "Pink", worst);
+    }
+}
+
 static void testEdgeCalls() {
     std::puts("[T12] edge calls: 0 samples, null pointers, 0 channels, process before setParameters, re-prepare");
     WaveSurferEngine e; e.prepare(44100);
@@ -614,7 +652,7 @@ int main() {
     std::puts("=== WaveSurfer extreme-level quality check ===");
     testClipper(); testKalman(); testIso(); testNull(); testExtremeGrid(); testNaN(); testRatesBlocks();
     testAutomation(); testBehaviour(); testSilenceAfterLoud(); testGainMatchDelta(); testEdgeCalls(); testDenormal(); testLongRun();
-    testPink(); testBiasBrightenBoost(); testLookahead(); testNoLowMidLift(); testTrack(); testEarTrained();
+    testPink(); testBiasBrightenBoost(); testLookahead(); testNoLowMidLift(); testTrack(); testEarTrained(); testBiasAndEmpty();
     benchmark();
     std::printf("\n=== %d checks passed, %d failed ===\n", g_pass, g_fail);
     for (auto& f : g_failures) std::printf("  - %s\n", f.c_str());

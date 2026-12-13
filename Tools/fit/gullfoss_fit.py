@@ -25,7 +25,8 @@ NT = LIB.ws_tuning_count()
 FIELDS = ["recoverSlope", "tameSlope", "tameDeadzone", "maxGainDb", "spreadUpDb", "spreadDownDb", "envCycles",
           "envMaxS", "gainSmoothS", "lowGainCycles", "splRefDb", "bandSide", "promOuterW", "earPhon",
           "balanceSlope", "balanceSat", "balanceTiltDbOct", "balanceTauS", "balanceDeadzone", "earMix",
-          "balanceAudRefDb", "earMaxGainDb"]
+          "balanceAudRefDb", "earMaxGainDb", "biasDb", "pinkSlope", "pinkDeadzone", "pinkTauS", "pinkTauCycles",
+          "emptyDb", "emptyFadeDb", "loudPowS", "biasSplit"]
 assert len(FIELDS) == NT
 
 

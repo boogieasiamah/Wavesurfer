@@ -1,5 +1,20 @@
 # WaveSurfer — progress
 
+## v1.4.0 (2026-12-13): Pink, Bias and empty-region protection tuned on 12 dry files
+Data: 12 dry files from the user (7 mixes, 2 drum buses, 2 drum stems, 1 bass stem; 44.1/48/96 kHz). No reference
+renders, so these are robustness fits with fixed scoring rules (Tools/fit/robustness.py), not fits to Gullfoss.
+Held out: Jazz, PopRock, electronic drums, bass stem. Ear's Gullfoss-fitted values unchanged (match within 0.05 dB).
+- Pink strength 0.7 -> 1.3: delivers 0.94 / 0.82 of its 70 % spec at 50 / 100 % (was ~0.57); held out 0.81-0.89 at 50 %.
+  Pink time constant 1.5 -> 3 s (same delivery, less wobble).
+- Empty regions: fade 12 -> 6 dB. Ear lifted a bass stem's empty top by 2.8 dB (relative to the music); now 0.7 dB.
+- Loudness match uses power-averaged levels (0.4 s): dB-domain levels under-read spiky hats/kicks (lesson 18).
+  Pink 100 %: loudness error 1.53 -> 0.93 dB rms; electronic drums +3.8 -> +0.5 dB. Bass stem at Pink 100 %: -3.1 dB.
+- Bias redesigned: thresholds shifted a near-uniform lift/cut that the loudness match cancelled (curve moved 0.2-1.1 dB
+  over the whole Bias range). Now +-100 % scales Recover x1.75/x0.25 and Tame the other way ([design], untrained:
+  no Gullfoss Bias renders): curve moves 0.7-3.0 dB rms. Ref Track keeps the old Bias.
+- Gullfoss match (Ear): 0.42 / 0.82 / 2.47 / 2.78 dB (unchanged). Tests: DSP 93/93 (T21 Bias + empty top), ASan clean.
+- Note: Pink at 100 % on sub-heavy material now cuts the sub hard; perceived loudness holds, LUFS reads lower.
+
 ## v1.3.0 (2026-12-13): Recover/Tame trained on Gullfoss renders
 Data: the Gullfoss demo renders the user supplied. Usable pairs: acoustic guitar dry / 15-15 / 30-30 (MP3, aligned),
 orchestral dry (bypassed part of the switch file, MP3, 1058-sample offset) / 100-100 / 200-200 (WAV, 0.5-14 s).
