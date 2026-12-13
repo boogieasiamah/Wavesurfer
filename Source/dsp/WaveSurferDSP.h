@@ -223,6 +223,16 @@ struct Tuning {
     float  bandSide      = 0.2f;    // curve smoothing across bands: side weight (centre = 1 - 2*side)
     float  promOuterW    = 2.0f;    // prominence: weight of the +-2,3 neighbours vs +-1
     double earPhon       = 70.0;    // equal-loudness contour used for the Ear weighting
+    // Ear mode tonal pull. Gullfoss's long-term curve is ~k x the input's deviation from pink (R2 0.96-0.98 on
+    // its demo renders); these values are [fitted] to those renders with Tools/fit (v1.3.0, see progress.md).
+    float  balanceSlope  = 0.4727f; // [fitted] fraction of the deviation corrected per 100 % (0 = off)
+    float  balanceSat    = 0.0f;    // [fitted] k(a) = slope * a / (1 + sat * a)
+    float  balanceTiltDbOct = -0.9454f; // [fitted] target relative to pink, dB/octave around 1 kHz
+    double balanceTauS   = 0.5;     // [fitted, flat 0.03-1.5 s] measurement time constant (>= 20 cycles of the band)
+    float  balanceDeadzone = 0.5f;  // [estimate] dB around the target left alone
+    float  balanceAudRefDb = 100.0f;// [fitted] audibility gate for the pull's boosts (SPL of a 0 dBFS sine)
+    float  earMaxGainDb  = 15.0f;   // [fitted] Ear-mode limit per band (Gullfoss 200 % reaches ~+15 dB up top)
+    float  earMix        = 0.0f;    // [fitted] weight of the band-local masking law: any weight made the match worse
 };   // Track: match a loaded reference song
 
 struct Params {
@@ -296,6 +306,7 @@ public:
             // average in POWER before going to dB: dB-averaging noisy low bands biases them low
             powCoeff[b]  = static_cast<float>(1.0 - std::exp(-1.0 / (std::clamp(1.5 / fc, 0.002, 0.06) * ctrlRate)));
             slowCoeffB[b] = static_cast<float>(1.0 - std::exp(-1.0 / (std::max(1.5, 40.0 / fc) * ctrlRate)));
+            balCoeff[b]   = static_cast<float>(1.0 - std::exp(-1.0 / (std::max(std::max(0.05, tune.balanceTauS), 20.0 / fc) * ctrlRate)));
 
             // perceptual tables
             weightDb[b]    = static_cast<float>(iso226SplDb(1000.0, tune.earPhon) - iso226SplDb(fc, tune.earPhon));
@@ -445,6 +456,7 @@ public:
         std::fill(std::begin(slowDb), std::end(slowDb), -120.0f);
         std::fill(std::begin(powS), std::end(powS), 0.0f);
         std::fill(std::begin(slowPow), std::end(slowPow), 0.0f);
+        std::fill(std::begin(balPow), std::end(balPow), 0.0f); balSeeded = false;
         std::fill(std::begin(respPow), std::end(respPow), 1.0f);
         for (auto& rbuf : ring) std::fill(rbuf.begin(), rbuf.end(), 0.0f);
         ringPos = 0;
@@ -776,6 +788,37 @@ private:
         }
     }
 
+    // Ear mode tonal pull, measured from Gullfoss: a partial correction of the long-term balance toward pink
+    // (plus a tilt), Recover lifting what sits below it and Tame cutting what sits above. Adds to the masking law.
+    void earBalance(float recover, float tame, float bias, float brighten, const float* taper,
+                    bool gate, float* raw) const noexcept {
+        if (tune.earMix > 0.0f && ! exactly(tune.earMix, 1.0f)) for (int b = 0; b < NUM_BANDS; ++b) raw[b] *= tune.earMix;
+        if (! (tune.balanceSlope > 0.0f) || ! gate || ! balSeeded) return;
+        float aud[NUM_BANDS];
+        for (int b = 0; b < NUM_BANDS; ++b)
+            aud[b] = std::clamp((levelDb[b] + tune.balanceAudRefDb - thresholdDb[b]) / 15.0f, 0.0f, 1.0f);
+        float v[NUM_BANDS];
+        for (int b = 0; b < NUM_BANDS; ++b)
+            v[b] = balDb[b] - tune.balanceTiltDbOct * (log2Freq[b] - L2_1K) - brighten * BRIGHTEN_DB * tiltShape[b];
+        float mean = 0.0f, ws = 0.0f;
+        for (int b = 0; b < NUM_BANDS; ++b) { const float w = aud[b] * taper[b]; mean += w * v[b]; ws += w; }
+        if (ws < 1.0e-3f) return;
+        mean /= ws;
+        float m2 = 0.0f, w2 = 0.0f;
+        for (int b = 0; b < NUM_BANDS; ++b)
+            if (std::abs(v[b] - mean) < PINK_EMPTY_DB) { const float w = aud[b] * taper[b]; m2 += w * v[b]; w2 += w; }
+        if (w2 > 1.0e-3f) mean = m2 / w2;
+        const float kR = tune.balanceSlope * recover / (1.0f + std::max(0.0f, tune.balanceSat) * recover);
+        const float kT = tune.balanceSlope * tame / (1.0f + std::max(0.0f, tune.balanceSat) * tame);
+        for (int b = 0; b < NUM_BANDS; ++b) {
+            const float d = v[b] - mean;
+            const float under = std::max(0.0f, -d - tune.balanceDeadzone + bias * BIAS_TAME_DB);
+            const float over  = std::max(0.0f,  d - tune.balanceDeadzone - bias * BIAS_TAME_DB);
+            const float empty = std::clamp((d + PINK_EMPTY_DB + 12.0f) / 12.0f, 0.0f, 1.0f);   // don't fill holes
+            raw[b] += softLimit(kR * under, tune.earMaxGainDb) * empty * aud[b] - softLimit(kT * over, tune.earMaxGainDb);
+        }
+    }
+
     // Pink mode: pull the long-term balance toward pink noise (flat per band here)
     // Track mode uses the same law with a reference song's balance as the target instead of flat.
     void pinkLaw(float recover, float tame, float bias, float brighten, const float* aud, const float* taper,
@@ -854,6 +897,14 @@ private:
             P[b] = std::pow(10.0f, levelDb[b] * 0.1f);
         }
         const bool gate = totalPow > 1.0e-9f;   // ~ -90 dBFS total
+        if (tune.balanceSlope > 0.0f && gate) {   // Ear tonal pull: seeded on the first sound, so it doesn't sweep in
+            for (int b = 0; b < NUM_BANDS; ++b) {
+                const float ms = anaMs[b];
+                balPow[b] = balSeeded ? balPow[b] + balCoeff[b] * (ms - balPow[b]) : ms;
+                balDb[b] = 10.0f * std::log10(balPow[b] + 1.0e-20f) + 3.0103f - pinkRefDb[b];
+            }
+            balSeeded = true;
+        }
         if (analysing && gate) {                   // reference analysis (offline engine only)
             for (int b = 0; b < NUM_BANDS; ++b) anaPow[b] += anaMs[b];
             ++anaCount;
@@ -881,8 +932,11 @@ private:
                 pinkLaw(recover, tame, bias, brighten, aud, taper, gate, tgt, raw);
             } else std::fill(raw, raw + NUM_BANDS, 0.0f);   // nothing loaded yet: no correction
         }
-        else
-            earLaw(recover, tame, bias, brighten, aud, gate, raw);
+        else {
+            if (tune.earMix > 0.0f) earLaw(recover, tame, bias, brighten, aud, gate, raw);
+            else std::fill(raw, raw + NUM_BANDS, 0.0f);
+            earBalance(recover, tame, bias, brighten, taper, gate, raw);
+        }
 
         // --- 3b) low bands follow the bass line, not each kick: slow the adaptive part only ----
         //     (Amount, Boost and the limits below keep their normal 40 ms response)
@@ -893,11 +947,12 @@ private:
         }
 
         // --- 4) curve: smooth across bands, limits, Boost, Amount ------------------
+        const float lawMax = reference == Reference::Ear ? std::max(tune.maxGainDb, tune.earMaxGainDb) : tune.maxGainDb;
         for (int b = 0; b < NUM_BANDS; ++b) {
             const float lo = raw[std::max(0, b - 1)], hi = raw[std::min(NUM_BANDS - 1, b + 1)];
-            float g = std::clamp(tune.bandSide * lo + (1.0f - 2.0f * tune.bandSide) * raw[b] + tune.bandSide * hi, -tune.maxGainDb, tune.maxGainDb) * taper[b];
+            float g = std::clamp(tune.bandSide * lo + (1.0f - 2.0f * tune.bandSide) * raw[b] + tune.bandSide * hi, -lawMax, lawMax) * taper[b];
             g += boostCurve(b, boost);                                   // Boost is global (ignores limits)
-            g = std::clamp(g, -(tune.maxGainDb + 3.0f), tune.maxGainDb + 3.0f) * amount;
+            g = std::clamp(g, -(lawMax + 3.0f), lawMax + 3.0f) * amount;
             if (! std::isfinite(g)) g = 0.0f;
             gainTarget[b] = g;
             float gs = gainSmoothed[b] + gainSmoothCoeff * (g - gainSmoothed[b]);
@@ -1024,6 +1079,8 @@ private:
 
     float dcR = 0.999f, dcX1 = 0.0f, dcY1 = 0.0f;
     float rawSlow[NUM_BANDS] {}, rawSlowCoeff[NUM_BANDS] {};
+    float balPow[NUM_BANDS] {}, balDb[NUM_BANDS] {}, balCoeff[NUM_BANDS] {}; bool balSeeded = false;
+    static constexpr float L2_1K = 9.965784f;                    // log2(1000)
     float gainSmoothCoeff = 0.02f, gmGainCoeff = 0.002f, meterCoeff = 0.003f;
     float gmDb = 0.0f, gmGainCur = 1.0f, gmGainNext = 1.0f, gmStep = 0.0f;
     float recoverMeter = 0.0f, tameMeter = 0.0f, brightMeter = 0.0f;

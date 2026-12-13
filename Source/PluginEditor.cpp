@@ -40,7 +40,8 @@ WaveSurferEditor::WaveSurferEditor(WaveSurferProcessor& p)
     pill(gainMatchBtn, "gainMatch", false, "Keeps perceived loudness (equal loudness at mixing level) equal to the input, for honest A/B.");
     if (auto* refParam = s.getParameter("reference")) {
         reference = std::make_unique<wsui::Segmented>(theme, *refParam, StringArray { "Ear", "Pink", "Ref" });
-        reference->setTooltip("Ear: unmask by how we hear (ISO 226 + masking). Pink: pull the long-term balance toward pink noise. "
+        reference->setTooltip("Ear: Recover lifts what the balance buries and Tame trims what dominates, trained on reference "
+                              "renders (natural, slightly warm target). Pink: pull the long-term balance toward pink noise. "
                               "Ref: pull it toward a reference song you load.");
         canvas.addAndMakeVisible(*reference);
     }

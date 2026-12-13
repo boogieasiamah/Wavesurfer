@@ -1,5 +1,21 @@
 # WaveSurfer — progress
 
+## v1.3.0 (2026-12-13): Recover/Tame trained on Gullfoss renders
+Data: the Gullfoss demo renders the user supplied. Usable pairs: acoustic guitar dry / 15-15 / 30-30 (MP3, aligned),
+orchestral dry (bypassed part of the switch file, MP3, 1058-sample offset) / 100-100 / 200-200 (WAV, 0.5-14 s).
+The Jam Band file and the Bias render have no dry pair. Training on guitar 30/30 + orch 100/100, held out 15/15 + 200/200.
+- Tools/fit: `wavesurfer::Tuning` (all character constants), libwsfit (renders through the engine), gullfoss_fit.py
+  (Gullfoss's moving EQ = out/in in 1/3-octave bands, 0.25 s; Powell fit). Self-test: hidden tuning 1.52 -> 0.34 dB.
+- Finding: Gullfoss's long-term curve ~ k x (pink - input) + small tilt, R2 0.96-0.98; k = 0.05 / 0.11 / 0.31 / 0.50
+  at 15 / 30 / 100 / 200 %. Training only the old masking-law constants: 15-25 % better, most constants pinned.
+- Ear mode now = tonal pull toward pink (-0.95 dB/oct tilt), k = 0.47 x Recover/Tame, 0.5 s, 0.5 dB deadzone, 15 dB
+  limit, audibility gate at 100 dB ref; masking law weight 0 (every weight > 0 matched Gullfoss worse).
+- Curve error vs Gullfoss (dB rms): guitar 15/15 0.71 -> 0.42, 30/30 1.38 -> 0.82, orch 100/100 3.84 -> 2.45,
+  orch 200/200 5.71 -> 2.73. Long-term curves within 0.4-1.7 dB. No more +3 to +5 dB boost at 45 Hz.
+- Not matched: Gullfoss's curve moves ~2.4 dB on the orchestral passage, ours ~0.5-0.9 dB; part of that is MP3 codec
+  noise in the dry reference. Bias untrained (no dry pair). Pink and Ref Track unchanged.
+- CPU 0.8 % @48 kHz (was 1.0 %; masking law skipped). Tests: DSP 87/87 (T20 added), ASan/UBSan clean.
+
 ## v1.2.0 (2026-11-13): no more low-mid build-up, Ref Track matching, GUI CPU fixed
 Measured with Tests/LowEndProbe (noise shapes, synthetic song, vocal over room boom), Tests/SpikeProbe and
 `WaveSurferSnapshot --paint-bench`.

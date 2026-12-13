@@ -23,7 +23,9 @@ GF_DIR = os.environ.get("GF_DIR", "/home/claude/gf/in")
 LIB = ctypes.CDLL(os.environ.get("WSFIT_LIB", "/home/claude/gf/libwsfit.so"))
 NT = LIB.ws_tuning_count()
 FIELDS = ["recoverSlope", "tameSlope", "tameDeadzone", "maxGainDb", "spreadUpDb", "spreadDownDb", "envCycles",
-          "envMaxS", "gainSmoothS", "lowGainCycles", "splRefDb", "bandSide", "promOuterW", "earPhon"]
+          "envMaxS", "gainSmoothS", "lowGainCycles", "splRefDb", "bandSide", "promOuterW", "earPhon",
+          "balanceSlope", "balanceSat", "balanceTiltDbOct", "balanceTauS", "balanceDeadzone", "earMix",
+          "balanceAudRefDb", "earMaxGainDb"]
 assert len(FIELDS) == NT
 
 
@@ -35,8 +37,11 @@ def default_tuning():
 FIT = {"recoverSlope": (0.2, 6.0), "tameSlope": (0.2, 6.0), "tameDeadzone": (0.0, 8.0), "maxGainDb": (6.0, 24.0),
        "spreadUpDb": (4.0, 30.0), "spreadDownDb": (8.0, 45.0), "envCycles": (1.0, 60.0), "envMaxS": (0.05, 1.5),
        "gainSmoothS": (0.005, 0.6), "splRefDb": (70.0, 110.0), "bandSide": (0.0, 0.33), "promOuterW": (0.0, 4.0),
-       "earPhon": (30.0, 90.0)}
-LOGSCALE = {"recoverSlope", "tameSlope", "envCycles", "envMaxS", "gainSmoothS", "spreadUpDb", "spreadDownDb", "maxGainDb"}
+       "earPhon": (30.0, 90.0), "balanceSlope": (0.0, 1.5), "balanceSat": (0.0, 2.0), "balanceTiltDbOct": (-1.5, 1.5),
+       "balanceTauS": (0.03, 8.0), "balanceDeadzone": (0.0, 3.0), "earMix": (0.0, 1.5),
+       "balanceAudRefDb": (80.0, 110.0), "earMaxGainDb": (6.0, 24.0)}
+LOGSCALE = {"recoverSlope", "tameSlope", "envCycles", "envMaxS", "gainSmoothS", "spreadUpDb", "spreadDownDb", "maxGainDb",
+            "balanceTauS"}
 
 # ---------------------------------------------------------------- data ----
 def load(name):
@@ -130,7 +135,7 @@ def loss(pairs, tune, targets=None):
 
 
 # ------------------------------------------------------------- fitting ----
-KEYS = list(FIT)
+KEYS = [k for k in FIT if k in os.environ.get("FIT_KEYS", ",".join(FIT)).split(",")]
 
 
 def to_x(tune):
@@ -198,8 +203,12 @@ def main():
         P = pairs_all()
         train = [P[1], P[2]]; test = [P[0], P[3]]                      # guitar 30 + orch 100 / guitar 15 + orch 200
         show(errors(P, tune), "BEFORE (shipped tuning)")
-        got, v = fit(train, tune)
+        start = tune.copy(); start[FIELDS.index("balanceSlope")] = float(os.environ.get("BAL0", "0.3"))
+        got, v = fit(train, start, maxfev=int(os.environ.get("MAXFEV", "900")))
         show(errors(P, got), "AFTER (trained on guitar 30/30 + orch 100/100; 15/15 and 200/200 held out)")
+        pinned = [k for k in KEYS if min(abs(got[FIELDS.index(k)] - FIT[k][0]), abs(got[FIELDS.index(k)] - FIT[k][1]))
+                  < 0.01 * (FIT[k][1] - FIT[k][0])]
+        print("constants on a bound:", pinned or "none")
         json.dump({k: float(got[FIELDS.index(k)]) for k in FIELDS}, open(out, "w"), indent=2)
         print("wrote", out)
 

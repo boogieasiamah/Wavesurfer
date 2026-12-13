@@ -7,25 +7,29 @@
 
 extern "C" {
 
-// Tuning fields in this order (see wavesurfer::Tuning); n < 14 leaves the rest at defaults.
-int ws_tuning_count() { return 14; }
+// Tuning fields in this order (see wavesurfer::Tuning); n < 22 leaves the rest at defaults.
+int ws_tuning_count() { return 22; }
 
 void ws_default_tuning(double* t) {
     const wavesurfer::Tuning d;
-    const double v[14] = { d.recoverSlope, d.tameSlope, d.tameDeadzone, d.maxGainDb, d.spreadUpDb, d.spreadDownDb,
-                           d.envCycles, d.envMaxS, d.gainSmoothS, d.lowGainCycles, d.splRefDb, d.bandSide, d.promOuterW, d.earPhon };
-    std::copy(v, v + 14, t);
+    const double v[22] = { d.recoverSlope, d.tameSlope, d.tameDeadzone, d.maxGainDb, d.spreadUpDb, d.spreadDownDb,
+                           d.envCycles, d.envMaxS, d.gainSmoothS, d.lowGainCycles, d.splRefDb, d.bandSide, d.promOuterW, d.earPhon,
+                           d.balanceSlope, d.balanceSat, d.balanceTiltDbOct, d.balanceTauS, d.balanceDeadzone, d.earMix,
+                           d.balanceAudRefDb, d.earMaxGainDb };
+    std::copy(v, v + 22, t);
 }
 
 int ws_render(const float* inL, const float* inR, int n, double fs,
               float recover, float tame, float bias, float brighten, int reference,
               const double* t, int nt, float* outL, float* outR) {
     wavesurfer::Tuning u;
-    double v[14]; ws_default_tuning(v);
-    for (int i = 0; i < std::min(nt, 14); ++i) v[i] = t[i];
+    double v[22]; ws_default_tuning(v);
+    for (int i = 0; i < std::min(nt, 22); ++i) v[i] = t[i];
     u.recoverSlope = (float) v[0]; u.tameSlope = (float) v[1]; u.tameDeadzone = (float) v[2]; u.maxGainDb = (float) v[3];
     u.spreadUpDb = v[4]; u.spreadDownDb = v[5]; u.envCycles = v[6]; u.envMaxS = v[7]; u.gainSmoothS = v[8];
     u.lowGainCycles = v[9]; u.splRefDb = (float) v[10]; u.bandSide = (float) v[11]; u.promOuterW = (float) v[12]; u.earPhon = v[13];
+    u.balanceSlope = (float) v[14]; u.balanceSat = (float) v[15]; u.balanceTiltDbOct = (float) v[16]; u.balanceTauS = v[17];
+    u.balanceDeadzone = (float) v[18]; u.earMix = (float) v[19]; u.balanceAudRefDb = (float) v[20]; u.earMaxGainDb = (float) v[21];
     auto e = std::make_unique<wavesurfer::WaveSurferEngine>();
     e->setTuning(u);
     e->prepare(fs, 1024);

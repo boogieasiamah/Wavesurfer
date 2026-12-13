@@ -449,6 +449,25 @@ static void testTrack() {
       CHECK(allFinite(L) && allFinite(R), "garbage reference curve produced non-finite output"); }
 }
 
+static void testEarTrained() {
+    std::puts("[T20] Ear mode (trained on Gullfoss renders): dark input gets its top lifted, no sub boost");
+    // orchestral-like: pink tilted -4 dB/oct around 1 kHz via a low shelf +8 dB / high shelf -10 dB
+    std::vector<float> L, R; gen(Sig::Pink, 48000, 48000 * 16, L, R, 21);
+    Shelf a(1, 48000, 200, 8), b(2, 48000, 3000, -10), c(1, 48000, 200, 8), d(2, 48000, 3000, -10);
+    for (size_t k = 0; k < L.size(); ++k) { L[k] = 0.3f * b.run(a.run(L[k])); R[k] = 0.3f * d.run(c.run(R[k])); }
+    float prevLift = 0.0f;
+    for (float amt : { 1.0f, 2.0f }) {
+        WaveSurferEngine e; e.prepare(48000); Params p = P(amt, amt, 0, 0, 0, 1); p.gainMatch = true; e.setParameters(p);
+        auto Lo = L, Ro = R; run(e, Lo, Ro, 512);
+        const float top = e.responseDb(10000.0), sub = e.responseDb(50.0), mid = e.responseDb(1000.0);
+        std::printf("    Recover/Tame %3.0f%%: 50 Hz %+.1f dB, 1 kHz %+.1f dB, 10 kHz %+.1f dB\n", amt * 100, sub, mid, top);
+        CHECK(top - mid > 1.0f && top - mid < 16.0f, "dark input: top lift vs 1 kHz %.1f dB out of range", top - mid);
+        CHECK(sub - mid < 0.5f, "dark input: sub boosted %.1f dB vs 1 kHz", sub - mid);
+        CHECK(top - mid > prevLift, "top lift doesn't grow with Recover/Tame (%.1f -> %.1f dB)", prevLift, top - mid);
+        prevLift = top - mid;
+    }
+}
+
 static void testEdgeCalls() {
     std::puts("[T12] edge calls: 0 samples, null pointers, 0 channels, process before setParameters, re-prepare");
     WaveSurferEngine e; e.prepare(44100);
@@ -595,7 +614,7 @@ int main() {
     std::puts("=== WaveSurfer extreme-level quality check ===");
     testClipper(); testKalman(); testIso(); testNull(); testExtremeGrid(); testNaN(); testRatesBlocks();
     testAutomation(); testBehaviour(); testSilenceAfterLoud(); testGainMatchDelta(); testEdgeCalls(); testDenormal(); testLongRun();
-    testPink(); testBiasBrightenBoost(); testLookahead(); testNoLowMidLift(); testTrack();
+    testPink(); testBiasBrightenBoost(); testLookahead(); testNoLowMidLift(); testTrack(); testEarTrained();
     benchmark();
     std::printf("\n=== %d checks passed, %d failed ===\n", g_pass, g_fail);
     for (auto& f : g_failures) std::printf("  - %s\n", f.c_str());

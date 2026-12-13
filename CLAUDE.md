@@ -11,7 +11,8 @@ Brand: Quantum Research Audio. Free/research release.
 - Control rate (~1.5 kHz, N = fs/1500 samples): Kalman (dB), ISO 226 weighting, two-pass
   spreading (O(N)), gain law, bell coefficients, gain match.
 - Audio is processed in chunks aligned to control blocks, so output is bit-identical at any host block size.
-- Three references: Ear (ISO 226 + Bark masking, fast), Pink (long-term balance vs pink, slow, power-averaged) and
+- Three references: Ear (tonal pull toward pink with a -0.95 dB/oct tilt, 0.5 s, k = 0.47 x Recover/Tame, [fitted] to
+  Gullfoss renders; the band-local ISO 226 + Bark masking law is still in the code but weighted 0), Pink (long-term balance vs pink, slow, power-averaged) and
   Ref Track (same law as Pink, target = a loaded song analysed by a separate engine instance; curve saved in state).
 - Zero latency by default; optional 20 ms lookahead (delay line always runs; latency reported via AsyncUpdater).
   Dry is taken after the delay, so delta and bypass stay aligned.
@@ -19,7 +20,7 @@ Brand: Quantum Research Audio. Free/research release.
 - Bells are fitted to the 32-band curve by least squares (matrix precomputed in prepare), not by pairing.
 
 ## Quality protocol (run before every release)
-1. `WaveSurferStressTest` (81 checks): all 256 parameter corners x 6 signals x modes, NaN/inf/1e30 injection,
+1. `WaveSurferStressTest` (87 checks): all 256 parameter corners x 6 signals x modes, NaN/inf/1e30 injection,
    22.05k–384k x block sizes 1–8192, automation torture, nulls, denormals, 60 s long run, CPU.
 2. `WaveSurferHostTest` on the built VST3: random extreme automation, state round trip, mono, editor lifecycle,
    lookahead latency reported to the host.
@@ -29,6 +30,9 @@ Brand: Quantum Research Audio. Free/research release.
 6. CI also runs REAPER 7.83 on macOS 15: loads VST3 + AU, extreme parameters, opens windows, renders.
 8. `WaveSurferPluginStress`: the QRA generic extreme-parameter test from Flux 512 (548 cases), on macOS and Windows.
 7. GitHub has no macOS 10.13 runner: check imports against the 10.13 SDK exports, and test on the real High Sierra Mac.
+
+9. Character changes: re-run `Tools/fit/gullfoss_fit.py report` (needs the Gullfoss renders in $GF_DIR, not in the repo)
+   and don't ship a tuning that is worse on the held-out pairs or that pins constants at their bounds.
 
 ## Lessons learned (apply to future plugins)
 1. A scalar Kalman with fixed Q/R is just a one-pole. Set Q from a time constant: K = 1 − e^(−1/(τ·rate)), Q = K²R/(1−K).
@@ -84,3 +88,12 @@ Brand: Quantum Research Audio. Free/research release.
     `Component` already has a member called `flags` - don't name a local that (-Wshadow).
 33. A hosted VST3's getStateInformation is the host wrapper's XML, not the plugin's own state. Test plugin-private
     state (e.g. a reference curve) in-process.
+34. Measure the reference before modelling it. Gullfoss's long-term curve is ~k x the input's deviation from pink
+    (R2 0.96-0.98 on its demo renders). The band-local masking law we built from the manual made the match worse at
+    every weight; training its constants alone only pinned them at their bounds.
+35. When a fit pins most constants at bounds, the structure is wrong, not the numbers. Add the missing term, refit,
+    and map the structural choices (speed, mix weight) on a grid instead of trusting one optimiser run.
+36. Hold out pairs (here 15/15 and 200/200) and prefer the safer value when it costs ~0.1 dB (40 ms smoothing,
+    audibility gate on, 15 dB limit) - the fitted extremes were not needed.
+37. Lossy references inflate measured movement: an MP3 dry against a WAV render adds codec noise to the curve.
+    Don't chase the residual movement it creates.
