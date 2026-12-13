@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "dsp/WaveSurferDSP.h"
+#include "PresetManager.h"
 #include <mutex>
 #include <thread>
 
@@ -30,17 +31,18 @@ public:
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.1; }   // bell ring-out
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram(int) override {}
-    const juce::String getProgramName(int) override { return {}; }
+    // host program list = factory presets (user presets live in the plugin's own preset menu)
+    int getNumPrograms() override { return (int) PresetManager::factoryPresets().size(); }
+    int getCurrentProgram() override { return currentProgram.load(); }
+    void setCurrentProgram(int index) override;
+    const juce::String getProgramName(int index) override;
     void changeProgramName(int, const juce::String&) override {}
 
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorParameter* getBypassParameter() const override { return bypassParam; }
-    void handleAsyncUpdate() override { setLatencySamples(pendingLatency.load()); }
+    void handleAsyncUpdate() override;
 
     const wavesurfer::WaveSurferEngine& getEngine() const noexcept { return engine; }
     // Fresh responseDb from the engine's published bell gains (message-thread safe).
@@ -48,6 +50,11 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+    // ---- presets (message thread) ---------------------------------------------------------------
+    PresetManager presets { apvts };
+    void loadPreset(const PresetManager::Preset& p);      // use this, not presets.load(), so the host program follows
+    void presetChanged();                                  // after save/step/delete
 
     // ---- Ref Track: load a song, analyse its long-term balance off the audio thread ----------
     enum class RefStatus { None = 0, Analysing, Ready, Failed };
@@ -69,6 +76,8 @@ private:
     std::atomic<float>* pOutput = nullptr;  std::atomic<float>* pReference = nullptr;
     std::atomic<float>* pLookahead = nullptr;
     std::atomic<int> pendingLatency { 0 };
+    std::atomic<int> currentProgram { 0 }, pendingProgram { -1 };
+    void applyProgram(int index);
     int reportedLatency = 0;
     juce::AudioProcessorParameter* bypassParam = nullptr;
 

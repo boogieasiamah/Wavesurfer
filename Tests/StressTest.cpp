@@ -469,8 +469,13 @@ static void testEarTrained() {
 }
 
 // mean applied curve over the last half of a run (exact bell response at 32 log-spaced points)
-static std::vector<float> meanCurve(Reference ref, float amt, float bias, const std::vector<float>& L, const std::vector<float>& R) {
-    WaveSurferEngine e; e.prepare(48000); Params p = P(amt, amt, bias, 0, 0, 1); p.reference = ref; p.gainMatch = true; e.setParameters(p);
+static Tuning purePink() {   // Pink mode with the v1.4 target shape switched off (pure pink, as before)
+    Tuning t; t.pinkTiltDbOct = 0; t.pinkHfExtraDbOct = 0; t.pinkLowCutHz = 0; t.pinkTolExtraDb = 0; t.percSmileDb = 0; return t;
+}
+
+static std::vector<float> meanCurve(Reference ref, float amt, float bias, const std::vector<float>& L, const std::vector<float>& R,
+                                    const Tuning& tu = Tuning()) {
+    WaveSurferEngine e; e.setTuning(tu); e.prepare(48000); Params p = P(amt, amt, bias, 0, 0, 1); p.reference = ref; p.gainMatch = true; e.setParameters(p);
     std::vector<float> c(32, 0.0f); int n = 0; auto l = L, r = R;
     for (size_t i = 0; i < l.size(); i += 512) {
         float* ch[2] = { l.data() + i, r.data() + i }; e.process(ch, 2, (int) std::min<size_t>(512, l.size() - i));
@@ -486,7 +491,9 @@ static void testBiasAndEmpty() {
     { Shelf a(1, 48000, 150, 7), b(2, 48000, 5000, -8), c(1, 48000, 150, 7), d(2, 48000, 5000, -8);
       for (size_t k = 0; k < L.size(); ++k) { L[k] = 0.3f * b.run(a.run(L[k])); R[k] = 0.3f * d.run(c.run(R[k])); } }
     for (Reference ref : { Reference::Ear, Reference::Pink }) {
-        auto m = meanCurve(ref, 0.5f, -1.0f, L, R), p = meanCurve(ref, 0.5f, 1.0f, L, R);
+        // Bias's job doesn't depend on the target, so Pink checks it against pure pink, where this top is the buried region
+        const Tuning tu = ref == Reference::Pink ? purePink() : Tuning();
+        auto m = meanCurve(ref, 0.5f, -1.0f, L, R, tu), p = meanCurve(ref, 0.5f, 1.0f, L, R, tu);
         double mm = 0, pm = 0; for (int k = 0; k < 32; ++k) { mm += m[(size_t) k]; pm += p[(size_t) k]; } mm /= 32; pm /= 32;
         double d2 = 0; for (int k = 0; k < 32; ++k) { const double x = (p[(size_t) k] - pm) - (m[(size_t) k] - mm); d2 += x * x; }
         const double top = (p[28] - pm) - (m[28] - mm);                                  // ~9 kHz: the buried region here
@@ -547,12 +554,19 @@ static int bandNear(const WaveSurferEngine& e, double f) {
 }
 
 static void testPink() {
-    std::puts("[T15] Pink reference: pink stays flat, bright tilt gets tamed, empty sub isn't filled");
-    { WaveSurferEngine e; e.prepare(48000); Params p = P(2, 2, 0, 0, 0, 1); p.reference = Reference::Pink; e.setParameters(p);
+    std::puts("[T15] Pink reference: pink stays flat (target off), bright tilt gets tamed, empty sub isn't filled");
+    { WaveSurferEngine e; e.setTuning(purePink()); e.prepare(48000); Params p = P(2, 2, 0, 0, 0, 1); p.reference = Reference::Pink; e.setParameters(p);
       std::vector<float> L, R; gen(Sig::Pink, 48000, 48000 * 8, L, R); run(e, L, R, 512);
       float m = 0; for (int b = 0; b < 32; ++b) m = std::max(m, std::abs(e.getBandGainDb(b)));
       std::printf("    pink noise in Pink mode (200%%/200%%): max |band gain| %.2f dB\n", m);
       CHECK(m < 1.5f, "pink noise not left flat in Pink mode (%.2f dB)", m); }
+    { WaveSurferEngine e; e.prepare(48000); Params p = P(1, 1, 0, 0, 0, 1); p.reference = Reference::Pink; e.setParameters(p);
+      std::vector<float> L, R; gen(Sig::Pink, 48000, 48000 * 8, L, R); run(e, L, R, 512);
+      const float top = e.getBandGainDb(bandNear(e, 12000)) - e.getBandGainDb(bandNear(e, 1000));
+      const float low = e.getBandGainDb(bandNear(e, 100)) - e.getBandGainDb(bandNear(e, 1000));
+      const float sub = e.getBandGainDb(bandNear(e, 25)) - e.getBandGainDb(bandNear(e, 100));
+      std::printf("    pink noise toward the commercial target (100%%): 12 kHz %+.1f, 100 Hz %+.1f, 25 vs 100 Hz %+.1f dB (vs 1 kHz)\n", top, low, sub);
+      CHECK(top < -3.0f && low > 1.0f && sub < 0.0f, "commercial target: pink noise not darkened with a low cut"); }
     { WaveSurferEngine e; e.prepare(48000); Params p = P(0, 1, 0, 0, 0, 1); p.reference = Reference::Pink; e.setParameters(p);
       std::vector<float> L, R; gen(Sig::Pink, 48000, 48000 * 8, L, R);
       float x1 = 0, h = 0; for (size_t k = 0; k < L.size(); ++k) { h = 0.75f * (h + L[k] - x1); x1 = L[k]; L[k] = R[k] = L[k] + 1.5f * h; } // bright tilt

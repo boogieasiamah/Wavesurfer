@@ -146,7 +146,53 @@ void WaveSurferProcessor::setStateInformation(const void* data, int sizeInBytes)
         if (xml->hasTagName(apvts.state.getType())) {
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             restoreReferenceFromState();
+            currentProgram = juce::jmax(0, presets.currentFactoryIndex());
         }
+}
+
+// ------------------------------------------------------------------ presets ----
+const juce::String WaveSurferProcessor::getProgramName(int index)
+{
+    const auto& f = PresetManager::factoryPresets();
+    return juce::isPositiveAndBelow(index, (int) f.size()) ? f[(size_t) index].displayName() : juce::String();
+}
+
+void WaveSurferProcessor::setCurrentProgram(int index)
+{
+    // Some hosts call setCurrentProgram(current) right after restoring a session; that must not
+    // overwrite the restored settings, so re-selecting the current program does nothing.
+    if (! juce::isPositiveAndBelow(index, getNumPrograms()) || index == currentProgram.load()) return;
+    if (juce::MessageManager::existsAndIsCurrentThread()) applyProgram(index);
+    else { pendingProgram = index; triggerAsyncUpdate(); }   // audio/other thread: apply on the message thread
+}
+
+void WaveSurferProcessor::applyProgram(int index)
+{
+    presets.load(PresetManager::factoryPresets()[(size_t) index]);
+    currentProgram = index;
+    updateHostDisplay(ChangeDetails().withProgramChanged(true));
+}
+
+void WaveSurferProcessor::handleAsyncUpdate()
+{
+    setLatencySamples(pendingLatency.load());
+    const int p = pendingProgram.exchange(-1);
+    if (p >= 0) applyProgram(p);
+}
+
+void WaveSurferProcessor::loadPreset(const PresetManager::Preset& p)
+{
+    presets.load(p);
+    presetChanged();
+}
+
+void WaveSurferProcessor::presetChanged()
+{
+    const int idx = presets.currentFactoryIndex();
+    if (idx >= 0 && idx != currentProgram.load()) {
+        currentProgram = idx;
+        updateHostDisplay(ChangeDetails().withProgramChanged(true));
+    }
 }
 
 // ---------------------------------------------------------------- Ref Track ----

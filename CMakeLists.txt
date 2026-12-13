@@ -58,6 +58,7 @@ juce_add_plugin(WaveSurfer
     NEEDS_CURL FALSE)
 
 set(WAVESURFER_SOURCES
+    Source/PresetManager.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp)
 target_sources(WaveSurfer PRIVATE ${WAVESURFER_SOURCES})
@@ -97,6 +98,17 @@ if(WAVESURFER_PLUGIN_STRESS)
     target_compile_definitions(WaveSurferPluginStress PRIVATE ${WAVESURFER_DEFS}
         JucePlugin_Build_Standalone=0 JUCE_STANDALONE_APPLICATION=1)
     target_link_libraries(WaveSurferPluginStress PRIVATE WaveSurferAssets juce::juce_audio_utils
+        juce::juce_recommended_config_flags)
+endif()
+
+# ---- presets, in-process -----------------------------------------------------
+if(WAVESURFER_PLUGIN_STRESS)
+    juce_add_console_app(WaveSurferPresetTest PRODUCT_NAME "WaveSurferPresetTest")
+    target_sources(WaveSurferPresetTest PRIVATE Tests/PresetTest.cpp ${WAVESURFER_SOURCES})
+    target_include_directories(WaveSurferPresetTest PRIVATE Source)
+    target_compile_definitions(WaveSurferPresetTest PRIVATE ${WAVESURFER_DEFS}
+        JucePlugin_Build_Standalone=0 JUCE_STANDALONE_APPLICATION=1)
+    target_link_libraries(WaveSurferPresetTest PRIVATE WaveSurferAssets juce::juce_audio_utils
         juce::juce_recommended_config_flags)
 endif()
 

@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "ui/WaveSurferUI.h"
+#include "ui/PresetBar.h"
 
 // ==============================================================================
 // WAVESURFER — editor. Everything is laid out on a fixed 1060 x 664 canvas that
@@ -18,6 +19,7 @@ public:
     void resized() override;
 
     void refresh();   // pulls engine state; public so the snapshot tool can drive it
+    wsui::PresetBar& getPresetBar() noexcept { return presetBar; }
 
 private:
     void timerCallback() override { refresh(); }
@@ -34,6 +36,7 @@ private:
     Canvas canvas { *this };
 
     wsui::Display display { theme, proc };
+    wsui::PresetBar presetBar { theme, proc, *this };
     std::unique_ptr<wsui::Knob> recover, tame, amount, bias, brighten, boost, output, lowLimit, highLimit;
     std::unique_ptr<wsui::Segmented> reference;
     juce::TextButton lookaheadBtn { "Lookahead" }, gainMatchBtn { "Loudness" }, deltaBtn { "Delta" },

@@ -24,6 +24,11 @@ int main(int argc, char** argv)
     set("amount", 0.90f);  set("boost", 6.0f); set("lowLimit", 42.0f); set("highLimit", 16000.0f);
     set("gainMatch", 1.0f); set("lookahead", 1.0f);
     if (argc > 3 && juce::String(argv[3]) == "pink") set("reference", 1.0f);
+    if (argc > 3 && juce::String(argv[3]) == "preset") {   // a factory preset, then one knob moved (shows the * marker)
+        const auto& f = PresetManager::factoryPresets();
+        for (size_t i = 0; i < f.size(); ++i) if (f[i].name == "Commercial Balance") proc.setCurrentProgram((int) i);
+        set("amount", 0.90f);
+    }
     if (argc > 3 && juce::String(argv[3]) == "track") {
         // write a warm reference (pink, +6 dB below 150 Hz, -6 dB above 5 kHz), load it like the user would
         const double rfs = 44100.0; const int n = (int) (rfs * 12);
@@ -131,6 +136,7 @@ int main(int argc, char** argv)
             e->setVisible(true); ++opened;
             for (int t = 0; t < 40; ++t) {
                 for (auto* p : ps) p->setValueNotifyingHost(r.nextFloat());
+                if (t % 8 == 3) { proc.presets.step(r.nextBool() ? 1 : -1); proc.presetChanged(); }   // presets under load
                 juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
             }
             e->removeFromDesktop();

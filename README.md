@@ -11,7 +11,7 @@ Zero latency (or 20 ms with Lookahead), about 0.6% of one CPU core.
 
 | Control | Range | What it does |
 |---|---|---|
-| Reference | Ear / Pink | **Ear (ISO 226):** unmask by how we hear (equal-loudness + masking). **Pink Noise:** pull the long-term balance toward pink noise |
+| Reference | Ear / Pink | **Ear (ISO 226):** unmask by how we hear (equal-loudness + masking). **Pink Noise:** pull the long-term balance toward the average commercial master (pink, a little darker, low cut at 60 Hz; adapts to how percussive the music is) |
 | Recover | 0–200% | Lifts masked bands (Ear) or bands below the pink line (Pink). 30–50% is the gentle zone |
 | Tame | 0–200% | Cuts dominant/resonant bands (Ear) or bands above the pink line (Pink) |
 | Bias | −100…+100% | Moves the split between Recover and Tame. + gives Recover more of the spectrum |
@@ -30,6 +30,14 @@ Meters: Tame ↔ Recover activity and Darker ↔ Brighter (perceived brightness 
 
 Parameter IDs from the original SpectralUnmasker are unchanged, so old sessions load.
 In v1.1 Boost became a listening-level control; the old output gain is now **Output**.
+
+## Presets
+Click the preset name under the header to browse factory presets by category (Mix Bus, Mastering, Vocals, Drums, Bass,
+Instruments, Creative) or your own. **Save** overwrites your current preset, **Save As** names it and picks or creates a
+category. Presets keep Bypass, Delta and Boost as you set them. User presets live in
+`~/Library/Audio/Presets/Quantum Research Audio/WaveSurfer` (macOS) or `%APPDATA%\Quantum Research Audio\WaveSurfer\Presets`
+(Windows), one folder per category, so you can copy them between machines. Factory presets also show up in the host's
+preset/program list.
 
 ## Install (macOS)
 

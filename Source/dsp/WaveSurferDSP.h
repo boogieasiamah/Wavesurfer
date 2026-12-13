@@ -246,15 +246,15 @@ struct Tuning {
     // Pink mode target shape (all 0 = pure pink). Commercial masters: ~5 dB/oct 100 Hz-4 kHz, steeper above,
     // low cut ~60 Hz (Pestana et al., AES 135, 772 number-one singles); more percussion -> more bass and air
     // (Elowsson & Friberg, AES 2017).
-    float  pinkTiltDbOct = 0.0f;    // target vs pink around 1 kHz, dB/oct
+    float  pinkTiltDbOct = -2.0f;   // [published, Pestana]  target vs pink around 1 kHz, dB/oct
     float  pinkHfKneeHz  = 4000.0f; // ... extra slope above this
-    float  pinkHfExtraDbOct = 0.0f; // ... dB/oct
-    float  pinkLowCutHz  = 0.0f;    // target rolls off below this (0 = off) ...
-    float  pinkLowCutDbOct = 12.0f; // ... at this many dB/oct
-    float  pinkTolExtraDb = 0.0f;   // tolerance band: extra deadzone toward 25 Hz and 16 kHz (masters vary most there)
-    float  percSmileDb   = 0.0f;    // percussion-aware target: up to +- this at the low (<100 Hz) and high (>6 kHz) ends
-    float  percLo        = 0.5f;    // onset-flux (dB per 10 ms) that counts as not percussive ...
-    float  percHi        = 1.5f;    // ... and as fully percussive
+    float  pinkHfExtraDbOct = -2.0f; // [estimate] ... dB/oct
+    float  pinkLowCutHz  = 60.0f;   // [published, Pestana]  target rolls off below this (0 = off) ...
+    float  pinkLowCutDbOct = 12.0f; // [estimate] ... at this many dB/oct
+    float  pinkTolExtraDb = 3.0f;   // [estimate] tolerance band: extra deadzone toward 25 Hz and 16 kHz (masters vary most there)
+    float  percSmileDb   = 2.0f;    // [estimate] percussion-aware target: up to +- this at the low (<100 Hz) and high (>6 kHz) ends
+    float  percLo        = 0.8f;    // [fitted to the 12 dry files] onset-flux (dB per 10 ms) that counts as not percussive ...
+    float  percHi        = 1.6f;    // [fitted to the 12 dry files] ... and as fully percussive
 };   // Track: match a loaded reference song
 
 struct Params {

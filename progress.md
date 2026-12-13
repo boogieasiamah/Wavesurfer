@@ -1,6 +1,33 @@
 # WaveSurfer — progress
 
-## v1.4.0 (2026-12-13): Pink, Bias and empty-region protection tuned on 12 dry files
+## v1.4.0 (2026-12-13): Pink target, presets; Pink, Bias and empty-region protection tuned on 12 dry files
+### Pink mode target (chosen by ear by the user from A/B/C renders: "keep all 3")
+- Commercial-average target: -2 dB/oct vs pink around 1 kHz [published, Pestana et al.: number-one singles fall ~5 dB/oct
+  100 Hz-4 kHz], -2 dB/oct extra above 4 kHz [estimate], low cut below 60 Hz at 12 dB/oct [published corner, estimate slope].
+- Tolerance band: deadzone +3 dB toward 25 Hz and 16 kHz, where masters vary most (iZotope-style ranges) [estimate].
+- Percussion-aware target: onset flux (dB per 10 ms, ~4 s average) maps 0.8 -> 1.6 onto -2 -> +2 dB of bass/air
+  ("smile" below 250 Hz / above 2.5 kHz) [Elowsson & Friberg direction; thresholds fitted to the 12 dry files: Jazz 0.83,
+  PopRock 0.94, RnB 1.04, drum bus 1.73, electronic drums 2.38].
+- Empty protection judges emptiness against pink (the music), not the target: with the darker target a bass stem's empty
+  top looked like content and got +6.5 dB. Now 0.0 dB on all 12 files. Scoring (robustness.py) uses the same fixed rule.
+- Finished masters already sit near the target (Jazz/RnB 3.0-3.1 dB rms vs 5.5-6.5 vs pink), so Pink barely touches them;
+  bright mixes lose 2-3 dB of air. Bass stem loudness at Pink 100 %: -3.1 -> -1.8 dB.
+- Ear unchanged: Gullfoss 0.42 / 0.82 / 2.47 / 2.78 dB. DSP 94/94 (T15: pure pink stays flat with the target off; pink
+  noise goes toward the target with a low cut; T21 Pink Bias checked against pure pink).
+### Presets
+- PresetManager (Source/PresetManager.*): 29 factory presets in 8 categories (Init, Mix Bus, Mastering, Vocals, Drums,
+  Bass, Instruments, Creative) [starting points by ear]. User presets are XML (.wspreset), one folder per category:
+  macOS ~/Library/Audio/Presets/Quantum Research Audio/WaveSurfer, Windows %APPDATA%/Quantum Research Audio/WaveSurfer/Presets.
+- Presets store every parameter except Bypass, Delta and Boost (listening level). The current preset name is saved with
+  the session; "*" marks changes since it was loaded.
+- GUI: preset strip under the header (prev / name menu / next / Save / Save As; delete and folder in the menu). Display
+  320 -> 284 px tall; window size unchanged.
+- Factory presets are also host programs (setCurrentProgram from any thread applies on the message thread; re-selecting
+  the current program is ignored so a host can't overwrite a restored session).
+- Tests: WaveSurferPresetTest 740/740 (in-process), HostTest H7 (programs via a real VST3 host, restore + re-select),
+  editor stress steps presets under load, plugin stress 548/548. Zero warnings with JUCE's warning flags.
+- Not screenshot-checked: the popup menu and the Save/Delete dialogs (JUCE AlertWindow needs a display).
+### Earlier in 1.4 (robustness)
 Data: 12 dry files from the user (7 mixes, 2 drum buses, 2 drum stems, 1 bass stem; 44.1/48/96 kHz). No reference
 renders, so these are robustness fits with fixed scoring rules (Tools/fit/robustness.py), not fits to Gullfoss.
 Held out: Jazz, PopRock, electronic drums, bass stem. Ear's Gullfoss-fitted values unchanged (match within 0.05 dB).

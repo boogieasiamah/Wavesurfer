@@ -18,6 +18,8 @@ Brand: Quantum Research Audio. Free/research release.
   Dry is taken after the delay, so delta and bypass stay aligned.
 - Loudness match is predictive: band power x equal loudness at 80 phon x exact bell response at band centres.
 - Bells are fitted to the 32-band curve by least squares (matrix precomputed in prepare), not by pairing.
+- Presets: `Source/PresetManager.*` (factory list in code, user XML files per category folder), `Source/ui/PresetBar.h`.
+  Presets never store Bypass, Delta or Boost. Factory presets double as host programs.
 
 ## Quality protocol (run before every release)
 1. `WaveSurferStressTest` (93 checks): all 256 parameter corners x 6 signals x modes, NaN/inf/1e30 injection,
@@ -29,6 +31,8 @@ Brand: Quantum Research Audio. Free/research release.
 5. Zero warnings under `juce_recommended_warning_flags`.
 6. CI also runs REAPER 7.83 on macOS 15: loads VST3 + AU, extreme parameters, opens windows, renders.
 8. `WaveSurferPluginStress`: the QRA generic extreme-parameter test from Flux 512 (548 cases), on macOS and Windows.
+11. `WaveSurferPresetTest`: factory/user presets, modified marker, session round trip, host programs (in-process).
+
 7. GitHub has no macOS 10.13 runner: check imports against the 10.13 SDK exports, and test on the real High Sierra Mac.
 
 10. Robustness on dry material: `Tools/fit/robustness.py report` (dry files in $DRY_DIR): delivery, empty lift,
@@ -106,3 +110,12 @@ Brand: Quantum Research Audio. Free/research release.
 40. Under a loudness match, a uniform threshold shift is mostly cancelled. Bias did almost nothing for that reason;
     scaling the Recover and Tame sides changes the curve's shape, which survives the match.
 41. Measure stems, not only mixes. Only the bass stem showed the empty-region lift and the loudness-match error.
+42. Judge "empty" against the music, not against the target. A darker Pink target made a bass stem's empty top look
+    like content (it was only -18 dB vs the target) and it got +6.5 dB.
+43. A good target leaves finished masters nearly alone: Jazz/RnB masters sat 3 dB rms from the commercial target vs
+    6.5 dB from pink. Check that before trusting a target.
+44. Host programs: hosts call setCurrentProgram(current) after restoring a session, and VST3 may call it from the audio
+    thread. Ignore re-selecting the current program; apply other changes on the message thread (AsyncUpdater).
+45. Presets must not store monitoring or listening-level controls (Bypass, Delta, Boost), or a preset change surprises
+    the user.
+46. JUCE AlertWindow crashes when there is no display (getParentMonitorArea). Don't open dialogs in headless tools.

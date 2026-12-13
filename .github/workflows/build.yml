@@ -36,7 +36,7 @@ jobs:
           -DWAVESURFER_SNAPSHOT_TOOL=ON
 
       - name: Build
-        run: cmake --build build --config Release -j 4 --target WaveSurfer_VST3 WaveSurfer_AU WaveSurfer_Standalone WaveSurferHostTest WaveSurferSnapshot WaveSurferPluginStress
+        run: cmake --build build --config Release -j 4 --target WaveSurfer_VST3 WaveSurfer_AU WaveSurfer_Standalone WaveSurferHostTest WaveSurferSnapshot WaveSurferPluginStress WaveSurferPresetTest
 
       - name: Ad-hoc sign
         run: |
@@ -65,6 +65,11 @@ jobs:
           T=$(find build/WaveSurferPluginStress_artefacts -type f -name WaveSurferPluginStress -perm -u+x | head -1)
           "$T"
 
+      - name: QC 3b — presets (factory, user save/load/delete, session, host programs)
+        run: |
+          T=$(find build/WaveSurferPresetTest_artefacts -type f -name WaveSurferPresetTest -perm -u+x | head -1)
+          "$T"
+
       - name: QC 4 — load VST3 like a DAW (automation, state, mono, latency, real window)
         run: |
           HOST=$(find build/WaveSurferHostTest_artefacts -type f -name WaveSurferHostTest -perm -u+x | head -1)
@@ -76,6 +81,7 @@ jobs:
           "$SNAP" --editor-stress
           "$SNAP" ui-macos.png 2
           "$SNAP" ui-macos-pink.png 2 pink
+          "$SNAP" ui-macos-preset.png 2 preset
           "$SNAP" ui-macos-ref.png 2 track --ref-test
           "$SNAP" --paint-bench
 
@@ -126,13 +132,16 @@ jobs:
         run: cmake -B build -G "Visual Studio 17 2022" -A x64 -DWAVESURFER_HOST_TEST=ON -DWAVESURFER_SNAPSHOT_TOOL=ON
 
       - name: Build
-        run: cmake --build build --config Release --parallel --target WaveSurfer_VST3 WaveSurfer_Standalone WaveSurferStressTest WaveSurferPluginStress WaveSurferHostTest WaveSurferSnapshot
+        run: cmake --build build --config Release --parallel --target WaveSurfer_VST3 WaveSurfer_Standalone WaveSurferStressTest WaveSurferPluginStress WaveSurferPresetTest WaveSurferHostTest WaveSurferSnapshot
 
       - name: QC 1 — DSP stress test (all parameters at extremes)
         run: build\Release\WaveSurferStressTest.exe
 
       - name: QC 3 — QRA generic extreme-parameter test (shared with Flux 512)
         run: build\WaveSurferPluginStress_artefacts\Release\WaveSurferPluginStress.exe
+
+      - name: QC 3b — presets (factory, user save/load/delete, session, host programs)
+        run: build\WaveSurferPresetTest_artefacts\Release\WaveSurferPresetTest.exe
 
       - name: QC 4 — load VST3 like a DAW (automation, state, mono, latency)
         run: build\WaveSurferHostTest_artefacts\Release\WaveSurferHostTest.exe build\WaveSurfer_artefacts\Release\VST3\WaveSurfer.vst3

@@ -57,6 +57,26 @@ public:
         setColour(TooltipWindow::backgroundColourId, Pal::panelHi);
         setColour(TooltipWindow::textColourId, Pal::text);
         setColour(TooltipWindow::outlineColourId, Pal::border);
+        // preset menu and dialogs
+        setColour(PopupMenu::backgroundColourId, Pal::panelHi);
+        setColour(PopupMenu::textColourId, Pal::text);
+        setColour(PopupMenu::headerTextColourId, Pal::dim);
+        setColour(PopupMenu::highlightedBackgroundColourId, Pal::blue.withAlpha(0.35f));
+        setColour(PopupMenu::highlightedTextColourId, Colours::white);
+        setColour(AlertWindow::backgroundColourId, Pal::panelHi);
+        setColour(AlertWindow::textColourId, Pal::text);
+        setColour(AlertWindow::outlineColourId, Pal::border);
+        setColour(TextEditor::backgroundColourId, Pal::panel);
+        setColour(TextEditor::textColourId, Pal::text);
+        setColour(TextEditor::outlineColourId, Pal::border);
+        setColour(TextEditor::focusedOutlineColourId, Pal::teal.withAlpha(0.7f));
+        setColour(TextEditor::highlightColourId, Pal::blue.withAlpha(0.4f));
+        setColour(CaretComponent::caretColourId, Pal::teal);
+        setColour(ComboBox::backgroundColourId, Pal::panel);
+        setColour(ComboBox::textColourId, Pal::text);
+        setColour(ComboBox::outlineColourId, Pal::border);
+        setColour(ComboBox::arrowColourId, Pal::dim);
+        setColour(Label::textColourId, Pal::text);
     }
 
     Typeface::Ptr getTypefaceForFont(const Font&) override { return theme.regular; }

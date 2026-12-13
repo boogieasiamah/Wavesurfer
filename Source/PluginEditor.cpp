@@ -12,6 +12,7 @@ WaveSurferEditor::WaveSurferEditor(WaveSurferProcessor& p)
     canvas.setBufferedToImage(true);   // background gradients drawn once, not behind every display frame
     canvas.setLookAndFeel(&lnf);
     canvas.addAndMakeVisible(display);
+    canvas.addAndMakeVisible(presetBar);
 
     auto& s = proc.apvts;
     auto make = [&](const char* id, const char* label, Knob::Size sz, bool bip, const char* tip) {
@@ -103,7 +104,8 @@ void WaveSurferEditor::resized()
         x -= b == &bypassBtn ? 12 : 6;
     }
 
-    display.setBounds(24, 72, baseW - 48, 320);
+    presetBar.setBounds(baseW / 2 - 300, 66, 600, 30);   // preset strip, centred under the header
+    display.setBounds(24, 108, baseW - 48, 284);
 
     // control deck: limits | recover tame | AMOUNT | bias brighten | boost + match
     const int deckY = 406;

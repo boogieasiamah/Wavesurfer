@@ -163,6 +163,35 @@ int main(int argc, char** argv)
         }
     }
 
+    // 7) factory presets as host programs (v1.4)
+    std::puts("[H7] factory presets as host programs");
+    {
+        plugin->prepareToPlay(48000, 512);
+        auto pumpAll = [&] { for (int k = 0; k < 4; ++k) { pump(); juce::MessageManager::getInstance()->runDispatchLoopUntil(20); } };
+        const int n = plugin->getNumPrograms();
+        std::printf("  %d programs, e.g. \"%s\"\n", n, plugin->getProgramName(std::min(6, n - 1)).toRawUTF8());
+        EXPECT(n >= 20, "factory presets exposed as programs");
+        juce::AudioProcessorParameter* rec = nullptr;
+        for (auto* p : params) if (p->getName(64) == "Recover") rec = p;
+        EXPECT(rec != nullptr, "Recover parameter found");
+        if (rec && n >= 20) {
+            int target = -1;
+            for (int i = 0; i < n; ++i) if (plugin->getProgramName(i).contains("Extreme Unmask")) target = i;
+            EXPECT(target >= 0, "program names carry the preset names");
+            rec->setValueNotifyingHost(0.1f); pumpAll();
+            plugin->setCurrentProgram(target); pumpAll();
+            std::printf("  after program %d: Recover %.3f (expect 1.000), current program %d\n", target, rec->getValue(), plugin->getCurrentProgram());
+            EXPECT(std::abs(rec->getValue() - 1.0f) < 1e-3f, "selecting a program loads the preset");
+            // session restore must keep the session's own values even if the host re-selects the program
+            rec->setValueNotifyingHost(0.33f); pumpAll();
+            juce::MemoryBlock st; plugin->getStateInformation(st);
+            plugin->setStateInformation(st.getData(), (int) st.getSize()); pumpAll();
+            plugin->setCurrentProgram(plugin->getCurrentProgram()); pumpAll();
+            std::printf("  after restore + re-select: Recover %.3f (expect 0.330)\n", rec->getValue());
+            EXPECT(std::abs(rec->getValue() - 0.33f) < 1e-3f, "restore + re-select keeps the session");
+        }
+    }
+
    #if JUCE_MAC
     // 6) what a DAW does when you open the plug-in: editor embedded in a real window
     std::puts("[H6] editor in a real macOS window, audio + automation running");
