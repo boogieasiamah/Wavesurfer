@@ -203,7 +203,7 @@ WaveSurferProcessor::~WaveSurferProcessor()
 }
 
 juce::String WaveSurferProcessor::getRefName() const { return apvts.state.getProperty("refName").toString(); }
-juce::String WaveSurferProcessor::getRefError() const { return refError; }
+juce::String WaveSurferProcessor::getRefError() const { std::lock_guard<std::mutex> lock(const_cast<std::mutex&>(refMutex)); return refError; }
 
 void WaveSurferProcessor::applyReferenceToEngine()
 {
@@ -245,9 +245,11 @@ void WaveSurferProcessor::restoreReferenceFromState()
 
 void WaveSurferProcessor::clearReference()
 {
+    ++refGeneration;
     cancelAnalysis = true;
     if (analysisThread.joinable()) analysisThread.join();
     storeReference({}, {}, {});
+    { std::lock_guard<std::mutex> lock(refMutex); refError.clear(); }
     apvts.state.removeProperty("refName", nullptr);
     apvts.state.removeProperty("refCurve", nullptr);
 }
@@ -258,9 +260,10 @@ void WaveSurferProcessor::loadReferenceFile(const juce::File& file)
     if (analysisThread.joinable()) analysisThread.join();
     cancelAnalysis = false;
     refStatus = (int) RefStatus::Analysing;
+    const int gen = ++refGeneration;
 
     juce::WeakReference<WaveSurferProcessor> weak(this);
-    analysisThread = std::thread([this, weak, file] {
+    analysisThread = std::thread([this, weak, file, gen] {
         juce::AudioFormatManager fm;
         fm.registerBasicFormats();                                   // WAV, AIFF, FLAC, Ogg, MP3; CoreAudio formats on macOS
         std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(file));
@@ -289,11 +292,12 @@ void WaveSurferProcessor::loadReferenceFile(const juce::File& file)
         }
         if (cancelAnalysis.load()) return;
         const auto name = file.getFileNameWithoutExtension();
-        juce::MessageManager::callAsync([weak, ok, f, d, err, name] {
+        juce::MessageManager::callAsync([weak, ok, f, d, err, name, gen] {
             auto* self = weak.get();
-            if (self == nullptr) return;
+            if (self == nullptr || gen != self->refGeneration.load()) return;   // superseded by a newer load or a clear
+            { std::lock_guard<std::mutex> lock(self->refMutex); self->refError = ok ? juce::String() : err; }
             if (ok) self->storeReference(name, f, d);
-            else { { std::lock_guard<std::mutex> lock(self->refMutex); self->refError = err; } self->refStatus = (int) RefStatus::Failed; }
+            else self->refStatus = (int) RefStatus::Failed;   // the previous reference (if any) stays active
         });
     });
 }

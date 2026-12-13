@@ -62,7 +62,7 @@ public:
     void clearReference();                                // message thread
     RefStatus getRefStatus() const noexcept { return (RefStatus) refStatus.load(); }
     juce::String getRefName() const;                      // message thread
-    juce::String getRefError() const;                     // message thread
+    juce::String getRefError() const;                     // message thread; empty after a successful load
 
 private:
     wavesurfer::WaveSurferEngine engine;
@@ -91,6 +91,7 @@ private:
     juce::String refError;
     std::atomic<int> refStatus { 0 };
     std::atomic<bool> cancelAnalysis { false };
+    std::atomic<int> refGeneration { 0 };       // bumped by every load/clear: a late result from an older load is dropped
     std::thread analysisThread;
 
     JUCE_DECLARE_WEAK_REFERENCEABLE(WaveSurferProcessor)

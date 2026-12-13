@@ -1,5 +1,22 @@
 # WaveSurfer — progress
 
+## v1.4.1 (2026-12-13): Load Ref checked end to end and fixed
+New test WaveSurferRefTrackTest (in-process, CI on macOS + Windows; REF_SONG_DIR=<wavs> adds a real-song table).
+- Bug: MP3 references failed on Windows ("Can't read this file type"): JUCE's MP3 decoder was off
+  (JUCE_USE_MP3AUDIOFORMAT=0; macOS read MP3 through CoreAudio). Now on. MP3/M4A fixtures in Tests/data.
+- Bug: a finished analysis whose result was still queued could re-install the reference after Clear (or after a newer
+  load). Each load/clear now has a generation number; late results are dropped.
+- Bug: after a failed load, the error text stayed after the next good load, and the display hid the reference that was
+  still active. A failed load now keeps the previous reference, shows its name, and says "Still using <name>".
+- Ref Track empty-region rule now matches Pink (judged against the music, fade 6 dB; lesson 42). Bass stem matched to a
+  pop master: lift of its empty top 3.1 -> 2.7 dB (a spill from the legitimate 2-8 kHz lift); mixes unchanged.
+- Measured: WAV/AIFF/FLAC/OGG at 44.1-96 kHz, 32-bit float, mono and 6-channel files give the same target within
+  0.2-0.4 dB, MP3 1.25 dB (to 12 kHz). Session restore at another rate 0.02 dB. 4-minute file analysed in 0.7 s.
+  Bad files (3 s, 16 kHz, silent, garbage, missing, text) fail with a message and keep the active reference.
+- Matching on real songs (12 inputs x 3 references, Recover/Tame 100 %): balance error vs the reference drops from
+  1.8-7.2 dB to 0.9-2.5 dB on every mix; a song as its own reference gets at most 1.3-1.8 dB of EQ (30 s excerpt vs
+  whole-song average). A bass stem can't become a mix (10-13 -> 7-9 dB), as intended.
+
 ## v1.4.0 (2026-12-13): Pink target, presets; Pink, Bias and empty-region protection tuned on 12 dry files
 ### Pink mode target (chosen by ear by the user from A/B/C renders: "keep all 3")
 - Commercial-average target: -2 dB/oct vs pink around 1 kHz [published, Pestana et al.: number-one singles fall ~5 dB/oct

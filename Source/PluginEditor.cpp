@@ -143,10 +143,13 @@ void WaveSurferEditor::refresh()
         using RS = WaveSurferProcessor::RefStatus;
         loadRefBtn.setButtonText(st == (int) RS::Analysing ? "Analysing" : st == (int) RS::Failed ? "Load failed" : "Load Ref");
         loadRefBtn.setTooltip(st == (int) RS::Ready ? "Reference: " + nm + ". Click to load another, right-click to clear."
-                            : st == (int) RS::Failed ? proc.getRefError() + ". Click to try another file."
+                            : st == (int) RS::Failed ? proc.getRefError() + (proc.getEngine().hasReference() && nm.isNotEmpty()
+                                                        ? ". Still using " + nm + ". Click to try another file." : String(". Click to try another file."))
                             : "Load a reference song (WAV, AIFF, FLAC, MP3; M4A on Mac). Its long-term tonal balance becomes the "
                               "target in Ref mode. Saved with the session. Right-click to clear.");
-        display.setRefName(st == (int) RS::Ready ? nm : String(), st == (int) RS::Analysing);
+        // a failed load keeps the previous reference active, so keep showing its name
+        const bool active = proc.getEngine().hasReference() && nm.isNotEmpty();
+        display.setRefName(active && st != (int) RS::Analysing ? nm : String(), st == (int) RS::Analysing);
     }
 }
 

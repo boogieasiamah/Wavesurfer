@@ -10,7 +10,7 @@ endif()
 # Windows: link the C++ runtime statically so users don't need the VC++ redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(WAVESURFER VERSION 1.4.0 LANGUAGES C CXX)
+project(WAVESURFER VERSION 1.4.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -68,6 +68,7 @@ set(WAVESURFER_DEFS
     WAVESURFER_VERSION="${PROJECT_VERSION}"
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
+    JUCE_USE_MP3AUDIOFORMAT=1      # Load Ref: MP3 references on Windows (macOS also has CoreAudio)
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_REPORT_APP_USAGE=0)
 if(WAVESURFER_HEADLESS_LINUX)
@@ -109,6 +110,17 @@ if(WAVESURFER_PLUGIN_STRESS)
     target_compile_definitions(WaveSurferPresetTest PRIVATE ${WAVESURFER_DEFS}
         JucePlugin_Build_Standalone=0 JUCE_STANDALONE_APPLICATION=1)
     target_link_libraries(WaveSurferPresetTest PRIVATE WaveSurferAssets juce::juce_audio_utils
+        juce::juce_recommended_config_flags)
+endif()
+
+# ---- Ref Track (Load Ref) end to end, in-process --------------------------------
+if(WAVESURFER_PLUGIN_STRESS)
+    juce_add_console_app(WaveSurferRefTrackTest PRODUCT_NAME "WaveSurferRefTrackTest")
+    target_sources(WaveSurferRefTrackTest PRIVATE Tests/RefTrackTest.cpp ${WAVESURFER_SOURCES})
+    target_include_directories(WaveSurferRefTrackTest PRIVATE Source)
+    target_compile_definitions(WaveSurferRefTrackTest PRIVATE ${WAVESURFER_DEFS}
+        JucePlugin_Build_Standalone=0 JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+    target_link_libraries(WaveSurferRefTrackTest PRIVATE WaveSurferAssets juce::juce_audio_utils
         juce::juce_recommended_config_flags)
 endif()
 

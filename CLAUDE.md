@@ -32,6 +32,7 @@ Brand: Quantum Research Audio. Free/research release.
 6. CI also runs REAPER 7.83 on macOS 15: loads VST3 + AU, extreme parameters, opens windows, renders.
 8. `WaveSurferPluginStress`: the QRA generic extreme-parameter test from Flux 512 (548 cases), on macOS and Windows.
 11. `WaveSurferPresetTest`: factory/user presets, modified marker, session round trip, host programs (in-process).
+12. `WaveSurferRefTrackTest`: Load Ref end to end (formats incl. MP3/M4A, rates, bad files, session, clear, matching).
 
 7. GitHub has no macOS 10.13 runner: check imports against the 10.13 SDK exports, and test on the real High Sierra Mac.
 
@@ -119,3 +120,7 @@ Brand: Quantum Research Audio. Free/research release.
 45. Presets must not store monitoring or listening-level controls (Bypass, Delta, Boost), or a preset change surprises
     the user.
 46. JUCE AlertWindow crashes when there is no display (getParentMonitorArea). Don't open dialogs in headless tools.
+47. JUCE's MP3 reader is off by default (JUCE_USE_MP3AUDIOFORMAT=0). macOS still reads MP3 through CoreAudio, so
+    "MP3 works" on the Mac says nothing about Windows. Test every advertised format on every platform.
+48. Background jobs that post results with callAsync need a generation number: cancel + join doesn't stop a result
+    that was already queued, so a Clear could be undone by a late message.

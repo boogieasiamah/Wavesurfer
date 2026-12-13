@@ -36,7 +36,7 @@ jobs:
           -DWAVESURFER_SNAPSHOT_TOOL=ON
 
       - name: Build
-        run: cmake --build build --config Release -j 4 --target WaveSurfer_VST3 WaveSurfer_AU WaveSurfer_Standalone WaveSurferHostTest WaveSurferSnapshot WaveSurferPluginStress WaveSurferPresetTest
+        run: cmake --build build --config Release -j 4 --target WaveSurfer_VST3 WaveSurfer_AU WaveSurfer_Standalone WaveSurferHostTest WaveSurferSnapshot WaveSurferPluginStress WaveSurferPresetTest WaveSurferRefTrackTest
 
       - name: Ad-hoc sign
         run: |
@@ -68,6 +68,11 @@ jobs:
       - name: QC 3b — presets (factory, user save/load/delete, session, host programs)
         run: |
           T=$(find build/WaveSurferPresetTest_artefacts -type f -name WaveSurferPresetTest -perm -u+x | head -1)
+          "$T"
+
+      - name: QC 3c — Load Ref end to end (formats incl. MP3/M4A, bad files, session, clear, matching)
+        run: |
+          T=$(find build/WaveSurferRefTrackTest_artefacts -type f -name WaveSurferRefTrackTest -perm -u+x | head -1)
           "$T"
 
       - name: QC 4 — load VST3 like a DAW (automation, state, mono, latency, real window)
@@ -132,7 +137,7 @@ jobs:
         run: cmake -B build -G "Visual Studio 17 2022" -A x64 -DWAVESURFER_HOST_TEST=ON -DWAVESURFER_SNAPSHOT_TOOL=ON
 
       - name: Build
-        run: cmake --build build --config Release --parallel --target WaveSurfer_VST3 WaveSurfer_Standalone WaveSurferStressTest WaveSurferPluginStress WaveSurferPresetTest WaveSurferHostTest WaveSurferSnapshot
+        run: cmake --build build --config Release --parallel --target WaveSurfer_VST3 WaveSurfer_Standalone WaveSurferStressTest WaveSurferPluginStress WaveSurferPresetTest WaveSurferRefTrackTest WaveSurferHostTest WaveSurferSnapshot
 
       - name: QC 1 — DSP stress test (all parameters at extremes)
         run: build\Release\WaveSurferStressTest.exe
@@ -142,6 +147,9 @@ jobs:
 
       - name: QC 3b — presets (factory, user save/load/delete, session, host programs)
         run: build\WaveSurferPresetTest_artefacts\Release\WaveSurferPresetTest.exe
+
+      - name: QC 3c — Load Ref end to end (formats incl. MP3, bad files, session, clear, matching)
+        run: build\WaveSurferRefTrackTest_artefacts\Release\WaveSurferRefTrackTest.exe
 
       - name: QC 4 — load VST3 like a DAW (automation, state, mono, latency)
         run: build\WaveSurferHostTest_artefacts\Release\WaveSurferHostTest.exe build\WaveSurfer_artefacts\Release\VST3\WaveSurfer.vst3

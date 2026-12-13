@@ -876,9 +876,9 @@ private:
             if (std::abs(v[b] - mean) < PINK_EMPTY_DB) { const float w = aud[b] * taper[b]; m2 += w * v[b]; w2 += w; }
         if (w2 > 1.0e-3f) mean = m2 / w2;
 
-        // Pink mode with a shaped target: "empty" is a property of the music, so judge it against pink (as v1.4)
+        // with a target (Pink's shape or a reference song): "empty" is a property of the music, so judge it against pink
         float vp[NUM_BANDS], meanP = mean;
-        const bool shaped = pinkMode && shape != nullptr;
+        const bool shaped = shape != nullptr;   // Pink target and Ref Track alike (lesson 42)
         if (shaped) {
             float a = 0.0f, w = 0.0f;
             for (int b = 0; b < NUM_BANDS; ++b) { vp[b] = v[b] + shape[b]; const float q = aud[b] * taper[b]; a += q * vp[b]; w += q; }
@@ -893,7 +893,7 @@ private:
             const float dE = shaped ? vp[b] - meanP : d;                         // vs pink, for empty protection
             const float dz = target ? TRACK_DEADZONE : tune.pinkDeadzone + pinkTol[b], sl = target ? TRACK_SLOPE : tune.pinkSlope;
             const float bDb = target ? BIAS_TAME_DB : tune.biasDb;
-            const float eDb = target ? PINK_EMPTY_DB : tune.emptyDb, eFade = target ? 12.0f : std::max(0.5f, tune.emptyFadeDb);
+            const float eDb = tune.emptyDb, eFade = std::max(0.5f, tune.emptyFadeDb);   // same empty rule for Pink and Ref Track
             const float under = std::max(0.0f, -d - dz + bias * bDb);
             const float over  = std::max(0.0f,  d - dz - bias * bDb);
             const float empty = std::clamp((dE + eDb + eFade) / eFade, 0.0f, 1.0f);  // don't fill holes
