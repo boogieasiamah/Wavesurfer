@@ -243,6 +243,18 @@ struct Tuning {
     float  emptyDb       = 18.0f;   // deeper than this below the line = intentionally empty: no boost ...
     float  emptyFadeDb   = 6.0f;    // [fitted] ... fading to none over this many dB further down (12 lifted a bass stem's top)
     double loudPowS      = 0.4;     // [fitted] loudness match: power-averaged levels (0 = Kalman dB levels, as v1.3.0)
+    // Pink mode target shape (all 0 = pure pink). Commercial masters: ~5 dB/oct 100 Hz-4 kHz, steeper above,
+    // low cut ~60 Hz (Pestana et al., AES 135, 772 number-one singles); more percussion -> more bass and air
+    // (Elowsson & Friberg, AES 2017).
+    float  pinkTiltDbOct = 0.0f;    // target vs pink around 1 kHz, dB/oct
+    float  pinkHfKneeHz  = 4000.0f; // ... extra slope above this
+    float  pinkHfExtraDbOct = 0.0f; // ... dB/oct
+    float  pinkLowCutHz  = 0.0f;    // target rolls off below this (0 = off) ...
+    float  pinkLowCutDbOct = 12.0f; // ... at this many dB/oct
+    float  pinkTolExtraDb = 0.0f;   // tolerance band: extra deadzone toward 25 Hz and 16 kHz (masters vary most there)
+    float  percSmileDb   = 0.0f;    // percussion-aware target: up to +- this at the low (<100 Hz) and high (>6 kHz) ends
+    float  percLo        = 0.5f;    // onset-flux (dB per 10 ms) that counts as not percussive ...
+    float  percHi        = 1.5f;    // ... and as fully percussive
 };   // Track: match a loaded reference song
 
 struct Params {
@@ -286,6 +298,8 @@ public:
         std::atomic<int>   latency { 0 }, reference { 0 };
         std::array<std::atomic<float>, NUM_BANDS> refTargetDb {};   // reference shape (mean 0), Track mode
         std::atomic<bool>  refLoaded { false };
+        std::atomic<float> percussion { 0.5f };                          // Pink: percussion estimate 0..1
+        std::atomic<float> percFlux { 0.0f };                            // ... raw onset flux, dB per 10 ms
         std::atomic<uint32_t> counter { 0 };
     };
 
@@ -317,6 +331,8 @@ public:
             powCoeff[b]  = static_cast<float>(1.0 - std::exp(-1.0 / (std::clamp(1.5 / fc, 0.002, 0.06) * ctrlRate)));
             slowCoeffB[b] = static_cast<float>(1.0 - std::exp(-1.0 / (std::max(std::max(0.05, tune.pinkTauS), tune.pinkTauCycles / fc) * ctrlRate)));
             lmCoeff = static_cast<float>(1.0 - std::exp(-1.0 / (std::max(0.01, tune.loudPowS) * ctrlRate)));
+            percEvery = std::max(1, (int) std::lround(0.010 * ctrlRate));
+            percCoeff = static_cast<float>(1.0 - std::exp(-1.0 / (4.0 / 0.010)));
             balCoeff[b]   = static_cast<float>(1.0 - std::exp(-1.0 / (std::max(std::max(0.05, tune.balanceTauS), 20.0 / fc) * ctrlRate)));
 
             // perceptual tables
@@ -324,6 +340,17 @@ public:
             weightLin[b]   = static_cast<float>(std::pow(10.0, weightDb[b] / 10.0));
             thresholdDb[b] = static_cast<float>(thresholdInQuietDb(fc));
             tiltShape[b]   = static_cast<float>(std::clamp(std::log2(fc / 1000.0) / 4.0, -1.0, 1.0));
+            {   // Pink target shape and tolerance band (Tuning; all zero = pure pink, flat tolerance)
+                const double lf = std::log2(fc / 1000.0);
+                double t = tune.pinkTiltDbOct * lf;
+                if (fc > tune.pinkHfKneeHz) t += tune.pinkHfExtraDbOct * std::log2(fc / tune.pinkHfKneeHz);
+                if (tune.pinkLowCutHz > 0.0f && fc < tune.pinkLowCutHz) t -= tune.pinkLowCutDbOct * std::log2(tune.pinkLowCutHz / fc);
+                pinkShape[b] = static_cast<float>(t);
+                const double eLow = std::clamp(std::log2(100.0 / fc) / 2.0, 0.0, 1.0), eHigh = std::clamp(std::log2(fc / 6000.0) / std::log2(16000.0 / 6000.0), 0.0, 1.0);
+                pinkTol[b] = static_cast<float>(tune.pinkTolExtraDb * std::max(eLow, eHigh));
+                smileShape[b] = static_cast<float>(std::max(std::clamp(std::log2(250.0 / fc) / std::log2(2.5), 0.0, 1.0),
+                                                            std::clamp(std::log2(fc / 2500.0) / std::log2(2.4), 0.0, 1.0)));
+            }
             log2Freq[b]    = static_cast<float>(std::log2(fc));
             barkZ[b]       = static_cast<float>(barkOf(fc));
             kPow[b]        = static_cast<float>(kWeightPower(fc));
@@ -469,6 +496,7 @@ public:
         std::fill(std::begin(slowPow), std::end(slowPow), 0.0f);
         std::fill(std::begin(balPow), std::end(balPow), 0.0f); balSeeded = false;
         std::fill(std::begin(lmPow), std::end(lmPow), 0.0f);
+        std::fill(std::begin(percPrev), std::end(percPrev), -150.0f); percFlux = 0.5f * (tune.percLo + tune.percHi); percTick = 0;
         std::fill(std::begin(respPow), std::end(respPow), 1.0f);
         for (auto& rbuf : ring) std::fill(rbuf.begin(), rbuf.end(), 0.0f);
         ringPos = 0;
@@ -833,9 +861,11 @@ private:
     // Pink mode: pull the long-term balance toward pink noise (flat per band here)
     // Track mode uses the same law with a reference song's balance as the target instead of flat.
     void pinkLaw(float recover, float tame, float bias, float brighten, const float* aud, const float* taper,
-                 bool gate, const float* target, float* raw) const noexcept {
+                 bool gate, const float* tgtIn, float* raw, bool pinkMode = false) const noexcept {
+        const float* target = pinkMode ? nullptr : tgtIn;          // Track constants only for Ref Track
+        const float* shape  = tgtIn;
         float v[NUM_BANDS];
-        for (int b = 0; b < NUM_BANDS; ++b) v[b] = slowDb[b] - (target ? target[b] : 0.0f) - brighten * BRIGHTEN_DB * tiltShape[b];
+        for (int b = 0; b < NUM_BANDS; ++b) v[b] = slowDb[b] - (shape ? shape[b] : 0.0f) - brighten * BRIGHTEN_DB * tiltShape[b];
         // robust level of the pink line: weighted mean, then again without empty/outlier bands
         float mean = 0.0f, ws = 0.0f;
         for (int b = 0; b < NUM_BANDS; ++b) { const float w = aud[b] * taper[b]; mean += w * v[b]; ws += w; }
@@ -846,14 +876,27 @@ private:
             if (std::abs(v[b] - mean) < PINK_EMPTY_DB) { const float w = aud[b] * taper[b]; m2 += w * v[b]; w2 += w; }
         if (w2 > 1.0e-3f) mean = m2 / w2;
 
+        // Pink mode with a shaped target: "empty" is a property of the music, so judge it against pink (as v1.4)
+        float vp[NUM_BANDS], meanP = mean;
+        const bool shaped = pinkMode && shape != nullptr;
+        if (shaped) {
+            float a = 0.0f, w = 0.0f;
+            for (int b = 0; b < NUM_BANDS; ++b) { vp[b] = v[b] + shape[b]; const float q = aud[b] * taper[b]; a += q * vp[b]; w += q; }
+            meanP = a / w;
+            float a2 = 0.0f, w2p = 0.0f;
+            for (int b = 0; b < NUM_BANDS; ++b)
+                if (std::abs(vp[b] - meanP) < PINK_EMPTY_DB) { const float q = aud[b] * taper[b]; a2 += q * vp[b]; w2p += q; }
+            if (w2p > 1.0e-3f) meanP = a2 / w2p;
+        }
         for (int b = 0; b < NUM_BANDS; ++b) {
-            const float d = v[b] - mean;                                         // + above pink, - below
-            const float dz = target ? TRACK_DEADZONE : tune.pinkDeadzone, sl = target ? TRACK_SLOPE : tune.pinkSlope;
+            const float d = v[b] - mean;                                         // + above the target, - below
+            const float dE = shaped ? vp[b] - meanP : d;                         // vs pink, for empty protection
+            const float dz = target ? TRACK_DEADZONE : tune.pinkDeadzone + pinkTol[b], sl = target ? TRACK_SLOPE : tune.pinkSlope;
             const float bDb = target ? BIAS_TAME_DB : tune.biasDb;
             const float eDb = target ? PINK_EMPTY_DB : tune.emptyDb, eFade = target ? 12.0f : std::max(0.5f, tune.emptyFadeDb);
             const float under = std::max(0.0f, -d - dz + bias * bDb);
             const float over  = std::max(0.0f,  d - dz - bias * bDb);
-            const float empty = std::clamp((d + eDb + eFade) / eFade, 0.0f, 1.0f);   // don't fill holes
+            const float empty = std::clamp((dE + eDb + eFade) / eFade, 0.0f, 1.0f);  // don't fill holes
             const float sR = target ? 1.0f : std::clamp(1.0f + bias * tune.biasSplit, 0.0f, 2.0f);
             const float sT = target ? 1.0f : std::clamp(1.0f - bias * tune.biasSplit, 0.0f, 2.0f);
             const float gRec = sR * recover * softLimit(sl * under, tune.maxGainDb) * empty;
@@ -914,6 +957,15 @@ private:
             P[b] = tune.loudPowS > 0.0 ? lmPow[b] : std::pow(10.0f, levelDb[b] * 0.1f);
         }
         const bool gate = totalPow > 1.0e-9f;   // ~ -90 dBFS total
+        if (tune.percSmileDb > 0.0f && gate && ++percTick >= percEvery) {   // onset flux every ~10 ms, averaged over ~4 s
+            percTick = 0; float flux = 0.0f; int nb = 0;
+            for (int b = 0; b < NUM_BANDS; ++b) {
+                const float db = 10.0f * std::log10(powS[b] + 1.0e-20f);
+                if (bandFreq[b] > 40.0f && bandFreq[b] < 12000.0f && db > -80.0f) { flux += std::max(0.0f, db - percPrev[b]); ++nb; }
+                percPrev[b] = db;
+            }
+            if (nb > 0) percFlux += percCoeff * (flux / (float) nb - percFlux);
+        }
         if (tune.balanceSlope > 0.0f && gate) {   // Ear tonal pull: seeded on the first sound, so it doesn't sweep in
             for (int b = 0; b < NUM_BANDS; ++b) {
                 const float ms = anaMs[b];
@@ -940,13 +992,19 @@ private:
         float raw[NUM_BANDS];
         if (exactly(recover, 0.0f) && exactly(tame, 0.0f))
             std::fill(raw, raw + NUM_BANDS, 0.0f);              // Bias/Brighten do nothing alone
-        else if (reference == Reference::Pink)
-            pinkLaw(recover, tame, bias, brighten, aud, taper, gate, nullptr, raw);
+        else if (reference == Reference::Pink) {
+            const float p = std::clamp((percFlux - tune.percLo) / std::max(0.01f, tune.percHi - tune.percLo), 0.0f, 1.0f);
+            snap.percussion.store(p, std::memory_order_relaxed);
+            snap.percFlux.store(percFlux, std::memory_order_relaxed);
+            float tgt[NUM_BANDS];
+            for (int b = 0; b < NUM_BANDS; ++b) tgt[b] = pinkShape[b] + tune.percSmileDb * (2.0f * p - 1.0f) * smileShape[b];
+            pinkLaw(recover, tame, bias, brighten, aud, taper, gate, tgt, raw, true);
+        }
         else if (reference == Reference::Track) {
             if (refLoaded.load(std::memory_order_relaxed)) {
                 float tgt[NUM_BANDS];
                 for (int b = 0; b < NUM_BANDS; ++b) tgt[b] = refTarget[(size_t) b].load(std::memory_order_relaxed);
-                pinkLaw(recover, tame, bias, brighten, aud, taper, gate, tgt, raw);
+                pinkLaw(recover, tame, bias, brighten, aud, taper, gate, tgt, raw, false);
             } else std::fill(raw, raw + NUM_BANDS, 0.0f);   // nothing loaded yet: no correction
         }
         else {
@@ -1098,6 +1156,8 @@ private:
     float rawSlow[NUM_BANDS] {}, rawSlowCoeff[NUM_BANDS] {};
     float balPow[NUM_BANDS] {}, balDb[NUM_BANDS] {}, balCoeff[NUM_BANDS] {}; bool balSeeded = false;
     float lmPow[NUM_BANDS] {}, lmCoeff = 0.01f;
+    float pinkShape[NUM_BANDS] {}, pinkTol[NUM_BANDS] {}, smileShape[NUM_BANDS] {};
+    float percPrev[NUM_BANDS] {}, percFlux = 0.0f, percCoeff = 0.0f; int percTick = 0, percEvery = 15;
     static constexpr float L2_1K = 9.965784f;                    // log2(1000)
     float gainSmoothCoeff = 0.02f, gmGainCoeff = 0.002f, meterCoeff = 0.003f;
     float gmDb = 0.0f, gmGainCur = 1.0f, gmGainNext = 1.0f, gmStep = 0.0f;

@@ -72,8 +72,19 @@ CONTENT_DB, EMPTY_DB = 15.0, 24.0          # fixed scoring definitions (not tuna
 SPEC = {0: None, 1: 0.7}                   # Pink at 100 % closes 70 % of the gap (Ear: its Gullfoss-fitted strength)
 
 
-def line_dev(lvl, tilt):
-    v = lvl - tilt * np.log2(CEN / 1000.0)
+def target_line(tune, ref):
+    """The line each mode pulls toward (dB vs pink): Ear's tilt, or Pink's target shape (static part, no percussion smile)."""
+    f = lambda k: tune[G.FIELDS.index(k)]
+    if ref == 0: return f("balanceTiltDbOct") * np.log2(CEN / 1000.0)
+    t = f("pinkTiltDbOct") * np.log2(CEN / 1000.0)
+    t += np.where(CEN > f("pinkHfKneeHz"), f("pinkHfExtraDbOct") * np.log2(np.maximum(CEN / f("pinkHfKneeHz"), 1.0)), 0.0)
+    if f("pinkLowCutHz") > 0:
+        t -= np.where(CEN < f("pinkLowCutHz"), f("pinkLowCutDbOct") * np.log2(np.maximum(f("pinkLowCutHz") / CEN, 1.0)), 0.0)
+    return t
+
+
+def line_dev(lvl, line):
+    v = lvl - line
     m = v.mean(); keep = np.abs(v - m) < 18.0
     m = v[keep].mean(); d = v - m
     return d, np.abs(d) <= CONTENT_DB
@@ -82,16 +93,19 @@ def line_dev(lvl, tilt):
 def metrics(d, out, tune, ref, amount):
     Pout = d.bands(out)
     lin, lout = 10 * np.log10(d.Pin.mean(0) + 1e-20), 10 * np.log10(Pout.mean(0) + 1e-20)
-    tilt = tune[G.FIELDS.index("balanceTiltDbOct")] if ref == 0 else 0.0
-    din, keep = line_dev(lin, tilt)
-    dout = lout - tilt * np.log2(CEN / 1000.0); dout = dout - dout[keep].mean()
+    line = target_line(tune, ref)
+    # which bands are content / empty is a property of the music, so it's judged against pink for every target
+    # (fixed definitions: a target change can't redefine them)
+    dpk, keep = line_dev(lin, np.zeros_like(lin)) if ref == 1 else line_dev(lin, line)
+    din, _ = line_dev(lin, line); din = din - din[keep].mean()
+    dout = lout - line; dout = dout - dout[keep].mean()
     rin = np.sqrt(np.mean(din[keep] ** 2)); rout = np.sqrt(np.mean(dout[keep] ** 2))
     k = tune[G.FIELDS.index("balanceSlope")] * amount / (1 + tune[G.FIELDS.index("balanceSat")] * amount) if ref == 0 \
         else SPEC[1] * amount
     intended = min(k, 1.0)
     delivery = (1 - rout / max(rin, 1e-6)) / max(intended, 1e-6)
     H = 10 * np.log10((Pout + 1e-20) / (d.Pin + 1e-20)); Hm = H.mean(0)
-    empty = din < -EMPTY_DB
+    empty = dpk < -EMPTY_DB
     # lift of empty bands relative to the music's own average gain (the loudness make-up isn't a boost)
     emptyLift = float(max(0.0, (Hm[empty] - Hm[keep].mean()).max())) if empty.any() else 0.0
     move = float(np.sqrt(np.mean((H[:, keep] - Hm[keep]) ** 2)))

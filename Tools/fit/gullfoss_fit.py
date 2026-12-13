@@ -26,7 +26,9 @@ FIELDS = ["recoverSlope", "tameSlope", "tameDeadzone", "maxGainDb", "spreadUpDb"
           "envMaxS", "gainSmoothS", "lowGainCycles", "splRefDb", "bandSide", "promOuterW", "earPhon",
           "balanceSlope", "balanceSat", "balanceTiltDbOct", "balanceTauS", "balanceDeadzone", "earMix",
           "balanceAudRefDb", "earMaxGainDb", "biasDb", "pinkSlope", "pinkDeadzone", "pinkTauS", "pinkTauCycles",
-          "emptyDb", "emptyFadeDb", "loudPowS", "biasSplit"]
+          "emptyDb", "emptyFadeDb", "loudPowS", "biasSplit",
+          "pinkTiltDbOct", "pinkHfKneeHz", "pinkHfExtraDbOct", "pinkLowCutHz", "pinkLowCutDbOct", "pinkTolExtraDb", "percSmileDb",
+          "percLo", "percHi", "_reserved"]
 assert len(FIELDS) == NT
 
 
