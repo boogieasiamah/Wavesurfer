@@ -207,7 +207,7 @@ void WaveSurferEditor::Canvas::paint(Graphics& g)
     // footer
     g.setFont(th.caps(8.5f));
     g.setColour(Pal::faint);
-    g.drawText("QUANTUM RESEARCH AUDIO", Rectangle<float>(30, (float) baseH - 22, 300, 14), Justification::centredLeft);
+    g.drawText("HAMILTON RESEARCH LABS", Rectangle<float>(30, (float) baseH - 22, 300, 14), Justification::centredLeft);
     const String lat = ed.latencyMsShown > 0 ? "LATENCY " + String(ed.latencyMsShown) + " MS" : String("ZERO LATENCY");
    #ifndef WAVESURFER_VERSION
     #define WAVESURFER_VERSION "dev"

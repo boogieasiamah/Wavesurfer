@@ -48,6 +48,8 @@ public:
     int currentFactoryIndex() const;                      // -1 if not a factory preset
 
     static bool readFile(const juce::File& f, Preset& out);
+    // copies 1.4.0's presets (old brand folder) into the new folder once, if the new one doesn't exist yet
+    static bool migrateLegacyFolder(const juce::File& legacy, const juce::File& current);
 
 private:
     juce::AudioProcessorValueTreeState& apvts;

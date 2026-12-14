@@ -119,6 +119,25 @@ int main() {
         CHECK(p.presets.currentName().isEmpty(), "deleted preset still shown as current");
     }
 
+    std::puts("[P3b] presets saved under the old brand folder move to the new one");
+    {
+        const auto legacy = dir.getSiblingFile(dir.getFileName() + "_legacy"), current = dir.getSiblingFile(dir.getFileName() + "_new");
+        legacy.getChildFile("Vocals").createDirectory();
+        legacy.getChildFile("Vocals/Old Vox.wspreset").replaceWithText("<WaveSurferPreset version=\"1\" name=\"Old Vox\" category=\"Vocals\">"
+                                                                       "<PARAM id=\"recover\" value=\"0.6\"/></WaveSurferPreset>");
+        CHECK(PresetManager::migrateLegacyFolder(legacy, current), "migration didn't run");
+        PresetManager::Preset p;
+        CHECK(PresetManager::readFile(current.getChildFile("Vocals/Old Vox.wspreset"), p) && std::abs(p.values["recover"] - 0.6f) < 1e-4f,
+              "migrated preset unreadable");
+        CHECK(legacy.getChildFile("Vocals/Old Vox.wspreset").existsAsFile(), "old folder was touched");
+        current.getChildFile("Vocals/New.wspreset").replaceWithText("x");
+        CHECK(! PresetManager::migrateLegacyFolder(legacy, current), "migration ran twice");
+        const auto empty = dir.getSiblingFile(dir.getFileName() + "_empty"), cur2 = dir.getSiblingFile(dir.getFileName() + "_new2");
+        empty.createDirectory();
+        CHECK(! PresetManager::migrateLegacyFolder(empty, cur2) && ! cur2.exists(), "empty old folder copied");
+        for (const auto& f : { legacy, current, empty, cur2 }) f.deleteRecursively();
+    }
+
     std::puts("[P4] host programs");
     {
         WaveSurferProcessor p;

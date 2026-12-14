@@ -1,6 +1,6 @@
 # WaveSurfer — Perceptual Spectral Unmasker
 
-A Gullfoss-style unmasking EQ by Quantum Research Audio. It listens to the mix
+A Gullfoss-style unmasking EQ by Hamilton Research Labs (HRL). It listens to the mix
 through a perceptual model, cuts the frequencies that dominate (Tame) and lifts
 the ones that are being masked (Recover), or pulls the mix toward a pink-noise balance.
 Zero latency (or 20 ms with Lookahead), about 0.6% of one CPU core.
@@ -35,7 +35,7 @@ In v1.1 Boost became a listening-level control; the old output gain is now **Out
 Click the preset name under the header to browse factory presets by category (Mix Bus, Mastering, Vocals, Drums, Bass,
 Instruments, Creative) or your own. **Save** overwrites your current preset, **Save As** names it and picks or creates a
 category. Presets keep Bypass, Delta and Boost as you set them. User presets live in
-`~/Library/Audio/Presets/Quantum Research Audio/WaveSurfer` (macOS) or `%APPDATA%\Quantum Research Audio\WaveSurfer\Presets`
+`~/Library/Audio/Presets/Hamilton Research Labs/WaveSurfer` (macOS) or `%APPDATA%\Hamilton Research Labs\WaveSurfer\Presets`
 (Windows), one folder per category, so you can copy them between machines. Factory presets also show up in the host's
 preset/program list.
 

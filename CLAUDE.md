@@ -3,7 +3,9 @@
 Perceptual spectral unmasking EQ (Gullfoss-style). JUCE 8.0.10 (same as Flux 512), C++17, CMake.
 Targets: macOS 10.13+ universal (VST3/AU/Standalone) and Windows x64 (VST3/Standalone). The QRA rules in the
 Flux 512 repo's CLAUDE.md apply here too.
-Brand: Quantum Research Audio. Free/research release.
+Brand: Hamilton Research Labs (HRL), formerly Quantum Research Audio (QRA) - the shared "QRA rules" and test names
+keep their names. Free/research release. Keep BUNDLE_ID, manufacturer code Qrau and the Windows AppId: hosts and
+installers identify the plugin by them.
 
 ## Architecture (keep it this way)
 - `Source/dsp/WaveSurferDSP.h` is JUCE-free and header-only, so it can be stress-tested without JUCE.

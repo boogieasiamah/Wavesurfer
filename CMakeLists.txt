@@ -40,7 +40,9 @@ juce_add_binary_data(WaveSurferAssets SOURCES
     Resources/fonts/Inter-SemiBold.otf)
 
 juce_add_plugin(WaveSurfer
-    COMPANY_NAME "Quantum Research Audio"
+    COMPANY_NAME "Hamilton Research Labs"
+    # Bundle ID and manufacturer code keep the old values on purpose: hosts identify the plugin by them
+    # (VST3 class ID, AU component), so changing them would break saved sessions.
     BUNDLE_ID com.quantumresearchaudio.wavesurfer
     PLUGIN_MANUFACTURER_CODE Qrau
     PLUGIN_CODE Wsrf

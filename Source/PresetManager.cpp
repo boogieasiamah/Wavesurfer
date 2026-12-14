@@ -87,18 +87,30 @@ StringArray PresetManager::factoryCategories() {
     return c;
 }
 
+static File brandFolder(const char* brand) {
+   #if JUCE_MAC
+    return File::getSpecialLocation(File::userApplicationDataDirectory)              // ~/Library
+               .getChildFile("Audio/Presets").getChildFile(brand).getChildFile("WaveSurfer");
+   #else
+    return File::getSpecialLocation(File::userApplicationDataDirectory)              // %APPDATA% / ~/.config
+               .getChildFile(brand).getChildFile("WaveSurfer/Presets");
+   #endif
+}
+
+bool PresetManager::migrateLegacyFolder(const File& legacy, const File& current) {
+    // 1.4.0 saved presets under the old brand name. Copy them over once (the old folder is left alone).
+    if (current.isDirectory() || ! legacy.isDirectory()) return false;
+    if (legacy.findChildFiles(File::findFiles, true, String("*") + fileExtension).isEmpty()) return false;
+    return legacy.copyDirectoryTo(current);
+}
+
 File PresetManager::userFolder() const {
     const auto env = SystemStats::getEnvironmentVariable("WAVESURFER_PRESET_DIR", {});
     File dir;
     if (env.isNotEmpty()) dir = File(env);
     else {
-       #if JUCE_MAC
-        dir = File::getSpecialLocation(File::userApplicationDataDirectory)          // ~/Library
-                  .getChildFile("Audio/Presets/Quantum Research Audio/WaveSurfer");
-       #else
-        dir = File::getSpecialLocation(File::userApplicationDataDirectory)          // %APPDATA% / ~/.config
-                  .getChildFile("Quantum Research Audio/WaveSurfer/Presets");
-       #endif
+        dir = brandFolder("Hamilton Research Labs");
+        migrateLegacyFolder(brandFolder("Quantum Research Audio"), dir);
     }
     if (! dir.isDirectory()) dir.createDirectory();
     return dir;

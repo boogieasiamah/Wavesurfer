@@ -12,16 +12,16 @@
 #endif
 
 [Setup]
-AppId=QRA.WaveSurfer
+AppId=QRA.WaveSurfer   ; unchanged so upgrades replace older installs
 AppName=WaveSurfer
 AppVersion={#AppVersion}
-AppPublisher=Quantum Research Audio
+AppPublisher=Hamilton Research Labs
 DefaultDirName={commoncf64}\VST3
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 Uninstallable=yes
 CreateUninstallRegKey=yes
-UninstallDisplayName=WaveSurfer (QRA)
+UninstallDisplayName=WaveSurfer (Hamilton Research Labs)
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=admin

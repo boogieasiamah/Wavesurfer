@@ -217,7 +217,7 @@ jobs:
           overwrite_files: true
           files: dist/*
           body: |
-            **WaveSurfer** — QRA perceptual spectral unmasker. Free, for research and education.
+            **WaveSurfer** by Hamilton Research Labs (HRL) — perceptual spectral unmasker. Free, for research and education.
 
             | File | What it is |
             |---|---|

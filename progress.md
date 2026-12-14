@@ -1,6 +1,9 @@
 # WaveSurfer — progress
 
-## v1.4.1 (2026-12-13): Load Ref checked end to end and fixed
+## v1.4.1 (2026-12-13): Load Ref checked end to end and fixed; brand is now Hamilton Research Labs
+- Brand: Quantum Research Audio -> Hamilton Research Labs (DAW manufacturer name, footer, installers, README, release
+  notes). Bundle ID, manufacturer code (Qrau) and the Windows AppId stay, so saved sessions open and installers upgrade.
+- User presets now live in .../Hamilton Research Labs/WaveSurfer; 1.4.0 presets are copied over once (old folder kept).
 New test WaveSurferRefTrackTest (in-process, CI on macOS + Windows; REF_SONG_DIR=<wavs> adds a real-song table).
 - Bug: MP3 references failed on Windows ("Can't read this file type"): JUCE's MP3 decoder was off
   (JUCE_USE_MP3AUDIOFORMAT=0; macOS read MP3 through CoreAudio). Now on. MP3/M4A fixtures in Tests/data.
@@ -34,7 +37,8 @@ New test WaveSurferRefTrackTest (in-process, CI on macOS + Windows; REF_SONG_DIR
 ### Presets
 - PresetManager (Source/PresetManager.*): 29 factory presets in 8 categories (Init, Mix Bus, Mastering, Vocals, Drums,
   Bass, Instruments, Creative) [starting points by ear]. User presets are XML (.wspreset), one folder per category:
-  macOS ~/Library/Audio/Presets/Quantum Research Audio/WaveSurfer, Windows %APPDATA%/Quantum Research Audio/WaveSurfer/Presets.
+  macOS ~/Library/Audio/Presets/Quantum Research Audio/WaveSurfer, Windows %APPDATA%/Quantum Research Audio/WaveSurfer/Presets
+  (renamed to Hamilton Research Labs in 1.4.1).
 - Presets store every parameter except Bypass, Delta and Boost (listening level). The current preset name is saved with
   the session; "*" marks changes since it was loaded.
 - GUI: preset strip under the header (prev / name menu / next / Save / Save As; delete and folder in the menu). Display
